@@ -832,6 +832,30 @@ function exportDAE(){
   const wasStruct=ui.struct; if(wasStruct){ui.struct=false;applyStruct();}
   try{exportDAEInner();}finally{if(wasStruct){ui.struct=true;applyStruct();}}
 }
+/* SketchUp only keeps hierarchy it recognises from its own Collada files: every group is a definition in
+   <library_nodes>, placed with <instance_node>. Rewrite three.js's plain nested <node>s into that form,
+   so each module, each part and each member arrives in SketchUp as its own component. */
+function toSketchUpDAE(xml){
+  const doc=new DOMParser().parseFromString(xml,'application/xml'),NS=doc.documentElement.namespaceURI;
+  const el=(tag,attrs)=>{const e=doc.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;};
+  const kids=(e,tag)=>[...e.children].filter(c=>c.localName===tag);
+  const vs=doc.getElementsByTagNameNS(NS,'visual_scene')[0];
+  let lib=doc.getElementsByTagNameNS(NS,'library_nodes')[0];
+  if(!lib){lib=el('library_nodes');const lvs=doc.getElementsByTagNameNS(NS,'library_visual_scenes')[0];lvs.parentNode.insertBefore(lib,lvs);}
+  let n=0;
+  const wrap=node=>{
+    const name=node.getAttribute('name')||'부재',def=el('node',{id:'D'+(++n),name});
+    kids(node,'instance_geometry').forEach(g=>def.appendChild(g.cloneNode(true)));
+    kids(node,'node').forEach(c=>def.appendChild(wrap(c)));
+    lib.appendChild(def);
+    const inst=el('node',{id:'I'+n,name});
+    kids(node,'matrix').forEach(m=>inst.appendChild(m.cloneNode(true)));
+    inst.appendChild(el('instance_node',{url:'#'+def.getAttribute('id')}));
+    return inst;
+  };
+  kids(vs,'node').forEach(top=>{const w=wrap(top);vs.replaceChild(w,top);});
+  return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(doc.documentElement);
+}
 function exportDAEInner(){
   const clone=root.clone(true),cache=new Map(),drop=[];
   clone.updateMatrixWorld(true);
@@ -853,8 +877,9 @@ function exportDAEInner(){
   });
   drop.forEach(o=>o.parent&&o.parent.remove(o));
   clone.name='파빌리온_'+lastSeed.replace(/[^0-9a-z]/gi,'_');
+  clone.traverse(o=>{if(o.isMesh&&!o.name)o.name=(o.parent&&o.parent.name&&!o.parent.userData.inst?o.parent.name:(PART_NAME[matKey(o.material)]||o.material.name||'부재'));});
   const res=new THREE.ColladaExporter().parse(clone,undefined,{author:'Group 2 Pavilion'});
-  const dae=res.data.replace('<up_axis>Y_UP</up_axis>','<unit name="meter" meter="1"/><up_axis>Y_UP</up_axis>');
+  const dae=toSketchUpDAE(res.data.replace('<up_axis>Y_UP</up_axis>','<unit name="meter" meter="1"/><up_axis>Y_UP</up_axis>'));
   const url=URL.createObjectURL(new Blob([dae],{type:'model/vnd.collada+xml'}));
   const a=document.createElement('a');a.href=url;a.download='pavilion_'+lastSeed.replace(/[^0-9a-z]/gi,'-')+'.dae';
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
