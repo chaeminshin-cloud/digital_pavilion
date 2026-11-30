@@ -497,12 +497,22 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
   const toLocal=(cell,w)=>{const d=sub(w,cell.fr.p0);return[d[0]*cell.fr.x[0]+d[1]*cell.fr.x[1],d[0]*cell.fr.z[0]+d[1]*cell.fr.z[1]];};
   const edgeToward=(c,v)=>{let best=-1,bd=.5;c.poly.forEach((p,k)=>{const n=edgeOut(c.poly,k),d=n[0]*v[0]+n[1]*v[1];if(d>bd){bd=d;best=k;}});return best;};
   const rect=(x0,x1,z0,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
+  /* a cell can take an opening if you'd otherwise stand on it: a floor (paired ones too) or the base slab under a stair */
+  const upShift=c=>c.up<0?0:toLocal(c,cells[c.up].fr.p0)[0];
+  /* V-stair top must arrive under the cell above (matters in the staggered frame) */
+  const landsUnder=(c,rot)=>{if(c.up<0||Math.abs(upShift(c))<.5)return true;const l=toLocal(cells[c.up],toWorldR(c,rot,[.9,2.19]));return l[0]>.1&&l[0]<2.9&&l[1]>.1&&l[1]<2.9;};
+  const ladderX=c=>upShift(c)>.5?2.25:.3;
+  const holeable=u=>!!u&&!!u.occ&&(u.occ.cat==='floor'||(u.occ.cat==='stair'&&!!u.occ.base));
   const addHole=(up,corners)=>{
-    const u=cells[up]; if(!u||u.shape!=='sq'||!u.occ||u.occ.cat!=='floor'||u.occ.pair) return;
+    const u=cells[up]; if(!u||u.shape!=='sq'||!holeable(u)) return;
     const L=corners.map(w=>toLocal(u,w)),xs=L.map(p=>p[0]),zs=L.map(p=>p[1]);
     const h=[Math.max(0,Math.min(...xs)),Math.min(3,Math.max(...xs)),Math.max(0,Math.min(...zs)),Math.min(3,Math.max(...zs))];
     if(h[1]-h[0]>.05&&h[3]-h[2]>.05)(u.holes=u.holes||[]).push(h);
   };
+  /* triangle cells: a round opening (ladder) or a sector cut at the hex centre (spiral stair) */
+  const addTriHole=(up,hole)=>{const u=cells[up];if(!u||u.shape!=='tri'||!holeable(u))return;
+    if(hole.sector) u.tcut=Math.max(u.tcut||0,hole.sector); else (u.thole=u.thole||[]).push(hole);
+    u.holes=u.holes||[];};
   const walk=id=>id>=0&&!!cells[id].occ&&(['floor','stair'].includes(cells[id].occ.cat)||(cells[id].level===0&&cells[id].occ.cat==='void'));
   /* which edges a stair can be entered from (null = any side) */
   const entryOf=c=>{const o=c.occ;
@@ -529,7 +539,9 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
     const o=c.occ;if(!o||o.cat!=='stair')return;
     if(o.n===24){
       let best=-1,bs=0;
-      shuffle(r,[0,1,2,3]).forEach(rot=>{const k=edgeToward(c,mul(frameRot(c,rot).x,-1)),sc=entryScore(c,k);if(sc>bs){bs=sc;best=rot;}});
+      const lands=rot=>landsUnder(c,rot);
+      let key=0;
+      shuffle(r,[0,1,2,3]).forEach(rot=>{const k=edgeToward(c,mul(frameRot(c,rot).x,-1)),sc=entryScore(c,k),kk=sc&&lands(rot)?sc:0;if(kk>key){key=kk;bs=sc;best=rot;}});
       if(!bs){dropStair(c);stairFix.drop++;return;}
       o.rot=best; if(best) stairFix.rot++;
       if(bs===2){toDeck(c.nb[edgeToward(c,mul(frameRot(c,best).x,-1))]);stairFix.deck++;}
@@ -543,13 +555,17 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
     }
   });
   /* openings in the floor a stair arrives at */
+  const above=u=>u<0?[]:[u,...cells[u].nb.filter(b=>b>=0)];
+  const holeAbove=(u,w)=>above(u).forEach(x=>addHole(x,w));
   const stairHoles=c=>{const o=c.occ;
-    if(o.n===24) addHole(c.up,rect(.36,2.22,1.59,2.79).map(l=>toWorldR(c,o.rot||0,l)));
-    else if(o.n===28&&c.shape==='sq') addHole(c.up,rect(.2,.85,.12,.62).map(l=>toWorldR(c,0,l)));
+    if(o.n===24) holeAbove(c.up,rect(.36,2.22,1.59,2.79).map(l=>toWorldR(c,o.rot||0,l)));
+    else if(o.n===28&&c.shape==='sq'){o.lx=ladderX(c);holeAbove(c.up,rect(o.lx-.18,o.lx+.65,.08,.95).map(l=>toWorldR(c,0,l)));}
+    else if(o.n===28) addTriHole(c.up,{c:c.c,r:.55});
+    else if(o.n===26) addTriHole(c.up,{sector:1.6});
     else if(o.n===25&&o.pair[0]===c.id){
       const A=c,Bc=cells[o.pair[1]],dir=nrm(sub(Bc.c,A.c)),zv=[-dir[1],dir[0]],org=sub(sub(A.c,mul(dir,1.5)),mul(zv,1.5));
       const w=rect(1.04,4.96,1.0,2.0).map(l=>add(org,add(mul(dir,l[0]),mul(zv,l[1]))));
-      addHole(A.up,w); addHole(Bc.up,w);
+      holeAbove(A.up,w); holeAbove(Bc.up,w);
     }
   };
   cells.forEach(c=>{if(c.occ&&c.occ.cat==='stair')stairHoles(c);});
@@ -625,12 +641,12 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
       const D=cells[Fc.down]; if(!D||!D.occ||D.occ.pair||D.holes||D.occ.court) continue;
       const isFloor=D.occ.cat==='floor'&&R.has(D.id), isVoid=D.occ.n===21;
       if(!isFloor&&!isVoid) continue;
-      const n=D.shape==='sq'&&(has(24)||!has(28))?24:28, old=D.occ.n;
+      let n=D.shape==='sq'&&(has(24)||!has(28))?24:28;const old=D.occ.n;
       let rot=0;
       if(n===24){
         const ok=[0,1,2,3].filter(rt=>{const kk=edgeToward(D,mul(frameRot(D,rt).x,-1)),b=D.nb[kk];
-          return D.level===0?(b<0||(cells[b].occ&&!['capsule','stair'].includes(cells[b].occ.cat))):(b>=0&&R.has(b)&&cells[b].occ.cat==='floor');});
-        if(!ok.length) continue; rot=pick(r,ok);
+          return landsUnder(D,rt)&&(D.level===0?(b<0||(cells[b].occ&&!['capsule','stair'].includes(cells[b].occ.cat))):(b>=0&&R.has(b)&&cells[b].occ.cat==='floor'));});
+        if(ok.length) rot=pick(r,ok); else if(Math.abs(upShift(D))>.5) n=28; else continue;
       }
       D.occ={n,cat:'stair',rot};
       if(isVoid){counts[21]--; if(D.level>0) giveBase(D);}
@@ -681,6 +697,10 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
     cells.forEach(c=>{if(c.level!==0)return;c.outer.forEach(k=>{[c.poly[k],c.poly[(k+1)%c.poly.length]].forEach(p=>{vs[pk(p)]={p,h:Math.max((vs[pk(p)]||{h:0}).h,cols[c.col].H)};});});});
     Object.values(vs).forEach(v=>{if(r()*100<rv.green*.22){greens.push({n:37,p:v.p,h:v.h*S});use(37);}});
   }
+
+  /* final openings: later rules can still turn cells into floors, so cut every stair's opening again on the finished layout */
+  cells.forEach(c=>{delete c.holes;delete c.tcut;delete c.thole;});
+  cells.forEach(c=>{if(c.occ&&c.occ.cat==='stair')stairHoles(c);});
 
   /* stage 6: bracing — columns of 3+ floors get braces on their outer faces, bottom levels first.
      graded: 1st braced level X on every face, 2nd X/single diagonal alternating, 3rd+ single diagonal on every other face.
@@ -733,7 +753,7 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
       if(o.n===25){const A=cells[o.pair[0]],Bc=cells[o.pair[1]],dir=nrm(sub(Bc.c,A.c)),zv=[-dir[1],dir[0]],org=sub(sub(A.c,mul(dir,1.5)),mul(zv,1.5)),w=l=>add(org,add(mul(dir,l[0]),mul(zv,l[1])));
         return[P3(w([1.04,1.5]),y0+.05),P3(w([4.96,1.5]),y0+3.18)];}
       if(o.n===26){const hc=st.hexC,pts=[],a0=from?Math.atan2(from[2]-hc[1],from[0]-hc[0]):0;for(let i=0;i<=18;i++){const a=a0+i*20*PI/180;pts.push([hc[0]+.8*Math.cos(a),y0+i*3/18+.05,hc[1]+.8*Math.sin(a)]);}return pts;}
-      const lp=st.shape==='sq'?add(st.fr.p0,add(mul(st.fr.x,.52),mul(st.fr.z,.5))):st.c;
+      const lp=st.shape==='sq'?add(st.fr.p0,add(mul(st.fr.x,(o.lx||.3)+.22),mul(st.fr.z,.5))):st.c;
       return[P3(lp,y0+.05),P3(lp,y0+3.18)];};
     const build=end=>{const chain=[];for(let x=end;x>=0;x=prev.get(x).from)chain.unshift(x);
       const f=cells[chain[0]],k0=prev.get(chain[0]).k,pts=[P3(add(mid(f,k0),mul(edgeOut(f.poly,k0),2.6)),0),P3(mid(f,k0),fy(f))];
@@ -964,13 +984,33 @@ function renderBrace(res,b){
     bar(root,P(p,y1-kL),P(add(p,mul(u,kL)),y1),t,M.brace);bar(root,P(q,y1-kL),P(sub(q,mul(u,kL)),y1),t,M.brace);}
 }
 
-function holeSlab(g,h,mat){
-  const [x0,x1,z0,z1]=h,pcs=[[0,3,0,z0],[0,3,z1,3],[0,x0,z0,z1],[x1,3,z0,z1]];
-  pcs.forEach(([a,b,c,d])=>{if(b-a>.02&&d-c>.02)B(g,b-a,.18,d-c,(a+b)/2,.09,(c+d)/2,mat);});
+/* square slab with any number of rectangular openings: split by every hole edge, keep the pieces outside all holes */
+function holeSlab(g,holes,mat,t){
+  t=t||.18;const xs=[0,3],zs=[0,3];holes.forEach(h=>{xs.push(h[0],h[1]);zs.push(h[2],h[3]);});
+  const U=a=>[...new Set(a.map(v=>Math.round(v*1000)/1000))].sort((a,b)=>a-b),X=U(xs),Z=U(zs);
+  const inHole=(x,z)=>holes.some(h=>x>h[0]&&x<h[1]&&z>h[2]&&z<h[3]);
+  for(let i=0;i<Z.length-1;i++){let run=null;
+    for(let j=0;j<=X.length-1;j++){
+      const solid=j<X.length-1&&!inHole((X[j]+X[j+1])/2,(Z[i]+Z[i+1])/2);
+      if(solid&&run===null)run=X[j];
+      if(!solid&&run!==null){const a=run,b=X[j],c=Z[i],d=Z[i+1];if(b-a>.02&&d-c>.02)B(g,b-a,t,d-c,(a+b)/2,t/2,(c+d)/2,mat);run=null;}
+    }}
 }
+/* triangle slab: sector cut around the hex centre (spiral stair) and/or round openings (ladder) */
+function triSlab(c,y0,t,mat){
+  let pts=c.poly;
+  if(c.tcut){const ap=c.poly[0],r=c.tcut,v1=c.poly[1],v2=c.poly[2],a1=Math.atan2(v1[1]-ap[1],v1[0]-ap[0]);
+    let d=Math.atan2(v2[1]-ap[1],v2[0]-ap[0])-a1;while(d>PI)d-=2*PI;while(d<-PI)d+=2*PI;
+    pts=[add(ap,mul(nrm(sub(v1,ap)),r)),v1,v2];for(let i=8;i>=0;i--){const a=a1+d*i/8;pts.push([ap[0]+r*Math.cos(a),ap[1]+r*Math.sin(a)]);}}
+  const sh0=new THREE.Shape();pts.forEach((p,i)=>i?sh0.lineTo(p[0],-p[1]):sh0.moveTo(p[0],-p[1]));
+  (c.thole||[]).forEach(h=>{const hp=new THREE.Path();hp.absarc(h.c[0],-h.c[1],h.r,0,PI*2,true);sh0.holes.push(hp);});
+  const geo=new THREE.ExtrudeGeometry(sh0,{depth:t,bevelEnabled:false,curveSegments:16});geo.rotateX(-PI/2);geo.translate(0,y0,0);root.add(sh(new THREE.Mesh(geo,mat)));
+}
+const holed=c=>!!(c.holes&&c.holes.length)||!!c.tcut||!!(c.thole&&c.thole.length);
 function drawFlat(c,n,y0){
-  if(c.shape==='tri'){polySlab(root,c.poly,y0,.18,M.deck);return;}
+  if(c.shape==='tri'){triSlab(c,y0,.18,M.deck);return;}
   const g=local(c.fr.p0,y0,c.fr.th);
+  if(holed(c)){holeSlab(g,c.holes,M.deck);return;}
   if(n===13){for(let s=0;s<8;s++)B(g,.29,.08,3,.1875+s*.375,.04,1.5,M.deck);}
   else if(n===15){for(let s=0;s<=14;s++)B(g,.03,.07,3,s*3/14,.035,1.5,M.deck);B(g,3,.07,.04,1.5,.035,0,M.deck);B(g,3,.07,.04,1.5,.035,3,M.deck);}
   else B(g,3,.18,3,1.5,.09,1.5,M.deck);
@@ -999,6 +1039,7 @@ function renderBody(c,res,r){
   if(o.pair){
     if(!o.main) return;
     const A=res.cells[o.pair[0]],Bc=res.cells[o.pair[1]];
+    if(o.cat==='floor'&&(holed(A)||holed(Bc))){[A,Bc].forEach(x=>{if(x.shape==='tri')triSlab(x,y0,.18,M.deck);else holeSlab(local(x.fr.p0,y0,x.fr.th),x.holes||[],M.deck);});return;}
     if(o.n===19){
       const sa=A.poly.map(pk),shared=Bc.poly.filter(p=>sa.includes(pk(p))),o1=A.poly.find(p=>!shared.some(s=>pk(s)===pk(p))),o2=Bc.poly.find(p=>!shared.some(s=>pk(s)===pk(p)));
       polySlab(root,[o1,shared[0],o2,shared[1]],y0,.18,M.deck); return;
@@ -1022,14 +1063,15 @@ function renderBody(c,res,r){
   if(o.court){ if(o.main) polySlab(root,hexPts(S,o.hexC[0],o.hexC[1]),0,.04,M.paving); return; }
   if(c.shape==='tri'){
     if(o.n===9){let pts=shrink(c.poly,.73);if(o.out!==undefined){const n=edgeOut(c.poly,o.out);pts=pts.map(p=>add(p,mul(n,.9)));}capPrism(root,pts,y0+.15,2.0,.3);prismMount(pts,c.poly,y0,y0+.15,2.0);}
-    else if(o.n===14||o.n===20) polySlab(root,c.poly,y0,.18,M.deck);
-    else if(o.n===16) polySlab(root,c.poly,y0,.06,M.deckGlass);
+    else if(o.n===14||o.n===20) triSlab(c,y0,.18,M.deck);
+    else if(o.n===16) triSlab(c,y0,.06,M.deckGlass);
+    else if(o.cat==='floor'&&holed(c)) triSlab(c,y0,.18,M.deck);
     else if(o.n===23) polySlab(root,c.poly,y0+2.82,.18,M.deck);
     else if(o.n===28){const g=local(c.c,y0,r()*PI);ladder(g,-.22,0);}
     return;
   }
   const f=c.fr,g=local(f.p0,y0,f.th);
-  if(o.cat==='floor'&&c.holes){holeSlab(g,c.holes[0],o.n===16?M.deckGlass:M.deck);return;}
+  if(o.cat==='floor'&&holed(c)){holeSlab(g,c.holes,o.n===16?M.deckGlass:M.deck,o.n===16?.06:.18);return;}
   if(o.n===7){const on=edgeOut(c.poly,o.out),lx=on[0]*f.x[0]+on[1]*f.x[1],lz=on[0]*f.z[0]+on[1]*f.z[1];
     if(Math.abs(lx)>.5) B(g,1.5,.18,3,1.5-lx*.75,.09,1.5,M.deck); else B(g,3,.18,1.5,1.5,.09,1.5-lz*.75,M.deck);}
   switch(o.n){
@@ -1048,7 +1090,7 @@ function renderBody(c,res,r){
     case 18: B(g,Math.hypot(3,.5),.18,3,1.5,.34,1.5,M.deck,Math.atan2(.5,3));break;
     case 23: B(g,3,.18,3,1.5,2.91,1.5,M.deck);break;
     case 24: vStair(localRot(c,y0,o.rot||0));break;
-    case 28: ladder(g,.3,.3);break;
+    case 28: ladder(g,o.lx||.3,.3);break;
   }
 }
 function renderFacade(f,res){
