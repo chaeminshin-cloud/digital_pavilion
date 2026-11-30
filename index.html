@@ -392,7 +392,7 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
   const has=n=>pool.has(n);
   const use=(n,isAuto)=>{counts[n]=(counts[n]||0)+1; if(isAuto&&!pool.has(n)) auto.add(n);};
   const tally={autoFloor:0,autoVoid:0,forcedFloor:0,multi:{},retry:0};
-  const free=id=>id>=0&&!cells[id].occ;
+  const free=id=>id>=0&&!cells[id].occ&&cells[id].force!=='floor'; /* a cell reserved as the landing above a stair stays a floor */
   const occ=(id,o)=>{cells[id].occ=o;};
 
   /* stage 2: multi-cell elements first */
