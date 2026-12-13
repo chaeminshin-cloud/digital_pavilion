@@ -179,6 +179,19 @@ summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--muted);letter-
       <p class="sub" style="margin:0" id="peopleNote">밖에서 걸어 들어와 계단·사다리를 타고 자기 캡슐 문까지 가는 길이에요. 연결성 규칙이 찾은 가장 짧은 길을 그대로 걸어요.</p>
     </section>
 
+    <section class="stack" id="panelBox">
+      <h2>⑤ 패널 출력 · 다이어그램은 여기서, 렌더는 SketchUp에서</h2>
+      <div class="row"><button class="btn2" id="panelDirBtn">저장 폴더 고르기</button><span class="sub" style="margin:0;font-size:12px" id="panelDir">폴더를 고르면 매번 같은 이름으로 덮어써서 LayOut 참조가 그대로 갱신돼요.</span></div>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn2" id="pMatrix">변주 매트릭스</button>
+        <button class="btn2" id="pExploded">분해 다이어그램</button>
+        <button class="btn2" id="pFloors">층별 아이소</button>
+        <label class="sub" style="margin:0;display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" id="pTransparent">배경 투명</label>
+      </div>
+      <button class="btn" id="pAll">패널용 파일 모두 출력</button>
+      <p class="sub" style="margin:0" id="panelNote">매트릭스는 지금 원소·틀 그대로 1~5층 × 배치 3개를 같은 축척으로 그려요. 지금 보고 있는 안은 주황 테두리로 표시돼요. 모두 출력하면 PNG 3장과 pavilion.dae, panel_info.txt가 저장돼요.</p>
+    </section>
+
     <section class="stack">
       <div class="row">
         <input type="text" id="seed" aria-label="시드" spellcheck="false">
@@ -849,8 +862,7 @@ function applyStruct(){
 }
 function exportDAE(){
   if(!root) return;
-  const wasStruct=ui.struct; if(wasStruct){ui.struct=false;applyStruct();}
-  try{exportDAEInner();}finally{if(wasStruct){ui.struct=true;applyStruct();}}
+  downloadBlob(new Blob([daeString()],{type:'model/vnd.collada+xml'}),'pavilion_'+lastSeed.replace(/[^0-9a-z]/gi,'-')+'.dae');
 }
 /* SketchUp only keeps hierarchy it recognises from its own Collada files: every group is a definition in
    <library_nodes>, placed with <instance_node>. Rewrite three.js's plain nested <node>s into that form,
@@ -899,9 +911,14 @@ function exportDAEInner(){
   clone.name='파빌리온_'+lastSeed.replace(/[^0-9a-z]/gi,'_');
   clone.traverse(o=>{if(o.isMesh&&!o.name)o.name=(o.parent&&o.parent.name&&!o.parent.userData.inst?o.parent.name:(PART_NAME[matKey(o.material)]||o.material.name||'부재'));});
   const res=new THREE.ColladaExporter().parse(clone,undefined,{author:'Group 2 Pavilion'});
-  const dae=toSketchUpDAE(res.data.replace('<up_axis>Y_UP</up_axis>','<unit name="meter" meter="1"/><up_axis>Y_UP</up_axis>'));
-  const url=URL.createObjectURL(new Blob([dae],{type:'model/vnd.collada+xml'}));
-  const a=document.createElement('a');a.href=url;a.download='pavilion_'+lastSeed.replace(/[^0-9a-z]/gi,'-')+'.dae';
+  return toSketchUpDAE(res.data.replace('<up_axis>Y_UP</up_axis>','<unit name="meter" meter="1"/><up_axis>Y_UP</up_axis>'));
+}
+function daeString(){
+  const wasStruct=ui.struct; if(wasStruct){ui.struct=false;applyStruct();}
+  try{return exportDAEInner();}finally{if(wasStruct){ui.struct=true;applyStruct();}}
+}
+function downloadBlob(blob,name){
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
 const tok=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -1184,6 +1201,210 @@ function exportCSV(){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
 
+/* ================= PANEL OUTPUT =================
+   One palette for every panel drawing (and for the SketchUp tags in sketchup/pavilion_panel.rb):
+   five module families, listed bottom → top as they stack in the exploded diagram. */
+const PANEL_FAM=[
+  {id:'frame',name:'뼈대',col:'#33383d'},
+  {id:'floor',name:'바닥·계단',col:'#d6a04f'},
+  {id:'capsule',name:'캡슐',col:'#8ea5c9'},
+  {id:'facade',name:'파사드',col:'#a69cbd'},
+  {id:'green',name:'그린',col:'#6f9f68'}];
+const FAM_OF={R1:'frame',R2:'capsule',R3f:'floor',R3v:'floor',R4:'floor',Fa:'facade',Gr:'green'};
+const PANEL_INK='#2b2f33';
+const AXO=new THREE.Vector3(1,.95,1.25).normalize();
+function panelFam(o){
+  let b=o;while(b.parent&&!b.parent.userData.panelRoot)b=b.parent;
+  const nm=b.name||'';if(/^R1_/.test(nm))return 'frame';
+  const n=parseInt(nm,10);return n&&byN[n]?FAM_OF[byN[n].f]:null;
+}
+const pMatCache={},pEdgeCache=new Map();
+function pMat(fam,src,line){
+  const col=new THREE.Color(PANEL_FAM.find(f=>f.id===fam).col),op=src.transparent?Math.max(.35,src.opacity):1,k=fam+'|'+(line?'L':op);
+  if(!pMatCache[k])pMatCache[k]=line?new THREE.LineBasicMaterial({color:col.clone().lerp(new THREE.Color('#000'),.45)})
+    :new THREE.MeshLambertMaterial({color:col,transparent:op<1,opacity:op,depthWrite:op===1,side:THREE.DoubleSide});
+  return pMatCache[k];
+}
+function pEdges(geo){if(!pEdgeCache.has(geo.uuid))pEdgeCache.set(geo.uuid,new THREE.EdgesGeometry(geo,30));return pEdgeCache.get(geo.uuid);}
+/* copy a pavilion group into flat panel colours; every piece remembers its family and floor */
+function panelize(src){
+  src.updateMatrixWorld(true);
+  const items=[],box=new THREE.Box3();
+  src.traverse(o=>{
+    if(!(o.isMesh||o.isLineSegments))return;
+    const fam=panelFam(o);if(!fam)return;
+    let lv=null;for(let p=o;p&&p!==src;p=p.parent)if(p.userData.inst){lv=p.userData.inst.level;break;}
+    const g=new THREE.Group();o.matrixWorld.decompose(g.position,g.quaternion,g.scale);
+    if(o.isMesh){g.add(new THREE.Mesh(o.geometry,pMat(fam,o.material)));
+      if(fam!=='frame'&&!o.material.transparent)g.add(new THREE.LineSegments(pEdges(o.geometry),pMat(fam,o.material,true)));}
+    else g.add(new THREE.LineSegments(o.geometry,pMat(fam,o.material,true)));
+    if(lv===null){g.updateMatrixWorld(true);box.setFromObject(g);lv=Math.max(0,Math.floor((box.getCenter(new THREE.Vector3()).y-.05)/S));}
+    items.push({g,fam,level:lv});
+  });
+  return items;
+}
+function axoCam(){const c=new THREE.OrthographicCamera(-1,1,1,-1,1,2000);c.position.copy(AXO).multiplyScalar(500);c.up.set(0,1,0);c.lookAt(0,0,0);c.updateMatrixWorld(true);return c;}
+function viewBounds(obj,cam){
+  const b=new THREE.Box3(),v=new THREE.Vector3(),inv=cam.matrixWorldInverse;obj.updateMatrixWorld(true);
+  obj.traverse(o=>{if(!o.geometry)return;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const q=o.geometry.boundingBox;if(q.isEmpty())return;
+    for(let i=0;i<8;i++){v.set(i&1?q.max.x:q.min.x,i&2?q.max.y:q.min.y,i&4?q.max.z:q.min.z).applyMatrix4(o.matrixWorld).applyMatrix4(inv);b.expandByPoint(v);}});
+  return b;
+}
+let PR=null;
+/* render one axonometric drawing to a 2D canvas. fr = {l,r,t,b} in camera space */
+function shot(obj,W,H,fr,transparent){
+  if(!PR){PR=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,alpha:true});PR.setPixelRatio(1);}
+  const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xffffff,0xb4b4b4,.85));
+  const dl=new THREE.DirectionalLight(0xffffff,.5);dl.position.set(.55,1,.3);sc.add(dl);sc.add(obj);
+  const cam=axoCam();Object.assign(cam,{left:fr.l,right:fr.r,top:fr.t,bottom:fr.b});cam.updateProjectionMatrix();
+  PR.setSize(W,H,false);PR.setClearColor(0xffffff,transparent?0:1);PR.render(sc,cam);
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  if(!transparent){x.fillStyle='#fff';x.fillRect(0,0,W,H);}x.drawImage(PR.domElement,0,0);
+  sc.remove(obj);
+  c.px=p=>{const v=p.clone().applyMatrix4(cam.matrixWorldInverse);return[(v.x-fr.l)/(fr.r-fr.l)*W,(fr.t-v.y)/(fr.t-fr.b)*H];};
+  c.vx=(vx,vy)=>[(vx-fr.l)/(fr.r-fr.l)*W,(fr.t-vy)/(fr.t-fr.b)*H];
+  return c;
+}
+/* frame that fits bounds b with margin, extra room on the right for labels, at a given pixel aspect */
+function fitFrame(b,W,H,padR){
+  const bw=b.max.x-b.min.x,bh=b.max.y-b.min.y,m=.06;
+  let l=b.min.x-bw*m,r=b.max.x+bw*(m+padR),bt=b.min.y-bh*m,t=b.max.y+bh*m;
+  const fw=r-l,fh=t-bt;
+  if(fw/fh>W/H){const e=(fw*H/W-fh)/2;bt-=e;t+=e;}else{const e=(fh*W/H-fw)/2;l-=e;r+=e;}
+  return{l,r,t,b:bt};
+}
+function autoH(b,W,padR,lo,hi){const bw=(b.max.x-b.min.x)*(1.12+padR),bh=(b.max.y-b.min.y)*1.12;return Math.round(Math.min(hi,Math.max(lo,W*bh/bw)));}
+const font=(px,w)=>(w||400)+' '+Math.round(px)+'px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif';
+function legend(x,X,Y,u,fams){
+  x.textBaseline='middle';x.font=font(u*.9);let cx=X;
+  (fams||PANEL_FAM).forEach(f=>{x.fillStyle=f.col;x.fillRect(cx,Y-u*.4,u*.8,u*.8);x.fillStyle=PANEL_INK;x.fillText(f.name,cx+u*1.1,Y);cx+=u*1.1+x.measureText(f.name).width+u*1.4;});
+}
+function label(x,u,ax,ay,tx,ty,title,sub,col){
+  x.strokeStyle='#9aa0a4';x.lineWidth=Math.max(1,u*.06);x.beginPath();x.moveTo(ax,ay);x.lineTo(tx-u*.5,ty);x.stroke();
+  x.fillStyle=PANEL_INK;x.beginPath();x.arc(ax,ay,u*.14,0,PI*2);x.fill();
+  if(col){x.fillStyle=col;x.fillRect(tx,ty-u*.45,u*.9,u*.9);tx+=u*1.25;}
+  x.fillStyle=PANEL_INK;x.textBaseline='middle';x.font=font(u*1.05,500);x.fillText(title,tx,sub?ty-u*.45:ty);
+  if(sub){x.fillStyle='#6b7176';x.font=font(u*.8);x.fillText(sub,tx,ty+u*.6);}
+}
+/* a point on real geometry near the right-middle of a layer, for label leaders */
+function anchorOf(lg,cam,c){
+  const lb=viewBounds(lg,cam),cy=(lb.min.y+lb.max.y)/2,h=lb.max.y-lb.min.y||1,v=new THREE.Vector3(),bx=new THREE.Box3();let best=null,bs=-Infinity;
+  lg.updateMatrixWorld(true);
+  lg.children.forEach(ch=>{bx.setFromObject(ch);if(bx.isEmpty())return;bx.getCenter(v).applyMatrix4(cam.matrixWorldInverse);
+    const sc=v.x-Math.abs(v.y-cy)*1.6/h*(lb.max.x-lb.min.x);if(sc>bs){bs=sc;best=[v.x,v.y];}});
+  return c.vx(...(best||[lb.max.x,cy]));
+}
+function disposeGroup(g){g.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();});}
+/* build a pavilion for (seed, floors) off-screen, without touching the live model */
+function buildVariant(pool,frame,seed,floors){
+  const res=generate(pool,frame,ui.size,seed,[],{floors,brace:ui.brace});res.counts[frame]=1;
+  const saved=root;root=new THREE.Group();root.userData.panelRoot=true;const g=root;
+  try{renderAll(res,seed);}finally{root=saved;}
+  return{g,res};
+}
+function moduleCount(src,fam){let n=0;src.traverse(o=>{if(o.userData.inst&&panelFam(o)===fam)n++;});return n;}
+
+/* 1. variation matrix: floors 1–5 across, three layouts down; same elements, same scale */
+function panelMatrix(transparent){
+  const base=seedEl.value.split('/')[0]||'group2',FL=[1,2,3,4,5],SD=[1,2,3];
+  const {pool,frame}=pickPool(base,[]);
+  const cam=axoCam(),tiles=[];
+  SD.forEach(s=>FL.forEach(f=>{const seed=base+'/'+s,{g,res}=buildVariant(pool,frame,seed,f);
+    const obj=new THREE.Group();panelize(g).forEach(i=>obj.add(i.g));tiles.push({s,f,seed,g,obj,b:viewBounds(obj,cam),topH:res.topH});}));
+  const T=760,bw=Math.max(...tiles.map(t=>t.b.max.x-t.b.min.x)),bh=Math.max(...tiles.map(t=>t.b.max.y-t.b.min.y));
+  const side=Math.max(bw,bh)*1.12;
+  const u=T/24,L=u*6,TOP=u*4.2,FOOT=u*3.4,W=Math.round(L+T*FL.length+u),H=Math.round(TOP+T*SD.length+FOOT);
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  if(!transparent){x.fillStyle='#fff';x.fillRect(0,0,W,H);}
+  tiles.forEach((t,i)=>{
+    const cx=(t.b.min.x+t.b.max.x)/2,bot=t.b.min.y-side*.06;
+    const img=shot(t.obj,T,T,{l:cx-side/2,r:cx+side/2,b:bot,t:bot+side},transparent);
+    x.drawImage(img,L+(i%FL.length)*T,TOP+Math.floor(i/FL.length)*T);
+    disposeGroup(t.g);
+  });
+  x.fillStyle=PANEL_INK;x.textBaseline='middle';x.textAlign='center';x.font=font(u*1.1,500);
+  FL.forEach((f,i)=>x.fillText(f+'층',L+i*T+T/2,TOP-u*1.4));
+  x.textAlign='left';
+  SD.forEach((s,i)=>{const y=TOP+i*T+T/2;x.fillStyle=PANEL_INK;x.font=font(u*1.1,500);x.fillText('배치 '+s,u,y-u*.6);
+    x.fillStyle='#6b7176';x.font=font(u*.8);x.fillText(base+'/'+s,u,y+u*.7);});
+  x.strokeStyle='#e3e3e0';x.lineWidth=1;
+  for(let i=1;i<FL.length;i++){x.beginPath();x.moveTo(L+i*T,TOP);x.lineTo(L+i*T,TOP+T*SD.length);x.stroke();}
+  for(let i=1;i<SD.length;i++){x.beginPath();x.moveTo(L,TOP+i*T);x.lineTo(L+T*FL.length,TOP+i*T);x.stroke();}
+  const [cb,cv]=seedEl.value.split('/'),ci=FL.indexOf(ui.floors),ri=SD.indexOf(+cv);
+  if(cb===base&&ci>=0&&ri>=0){x.strokeStyle='#d85a30';x.lineWidth=u*.25;x.strokeRect(L+ci*T+u*.4,TOP+ri*T+u*.4,T-u*.8,T-u*.8);}
+  legend(x,L,H-FOOT/2,u);
+  x.font=font(u*.85);x.fillStyle='#6b7176';x.textAlign='right';
+  x.fillText('같은 원소 '+pool.size+'개 · 틀 '+byN[frame].name+' · 층수 × 배치',W-u,H-FOOT/2);x.textAlign='left';
+  pEdgeCache.clear();
+  return c;
+}
+/* 2. exploded axonometric: the current model pulled apart by family, bottom → top */
+function panelExploded(transparent){
+  const items=panelize(root),obj=new THREE.Group(),layers=[];
+  let floorY=0;const bb=new THREE.Box3();
+  PANEL_FAM.forEach(f=>{const its=items.filter(i=>i.fam===f.id);if(!its.length)return;
+    const lg=new THREE.Group();its.forEach(i=>lg.add(i.g));bb.setFromObject(lg);
+    lg.position.y=floorY-bb.min.y;floorY+=bb.max.y-bb.min.y+3.2;obj.add(lg);layers.push({f,lg,n:moduleCount(root,f.id)});});
+  const cam=axoCam(),b=viewBounds(obj,cam),W=2400,padR=.55,H=autoH(b,W,padR,1600,4000),fr=fitFrame(b,W,H,padR);
+  const c=shot(obj,W,H,fr,transparent),x=c.getContext('2d'),u=W/64;
+  const tx=c.vx(b.max.x,0)[0]+u*3;
+  layers.forEach(({f,lg,n})=>{const [ax,ay]=anchorOf(lg,cam,c);
+    label(x,u,ax,ay,tx,ay,f.name,n?'모듈 '+n+'개':f.id==='frame'?'기둥 · 보 · 가새 · 조인트':'',f.col);});
+  obj.clear();pEdgeCache.clear();
+  return c;
+}
+/* 3. floor-by-floor isometric: each storey lifted apart by the same gap */
+function panelFloors(transparent){
+  const items=panelize(root),obj=new THREE.Group(),lvs={},GAP=S*1.25;
+  items.forEach(i=>{(lvs[i.level]=lvs[i.level]||new THREE.Group()).add(i.g);});
+  const keys=Object.keys(lvs).map(Number).sort((a,b)=>a-b),top=keys[keys.length-1];
+  keys.forEach(k=>{lvs[k].position.y=k*GAP;obj.add(lvs[k]);});
+  const cam=axoCam(),b=viewBounds(obj,cam),W=2400,padR=.32,H=autoH(b,W,padR,1600,4000),fr=fitFrame(b,W,H,padR);
+  const c=shot(obj,W,H,fr,transparent),x=c.getContext('2d'),u=W/64,tx=c.vx(b.max.x,0)[0]+u*3;
+  const roofLv=lastRes?lastRes.topH:Infinity;
+  keys.forEach(k=>{const [ax,ay]=anchorOf(lvs[k],cam,c);
+    label(x,u,ax,ay,tx,ay,k>=roofLv?'옥상':(k+1)+'층','');});
+  legend(x,u*2,H-u*2,u*.9);
+  obj.clear();pEdgeCache.clear();
+  return c;
+}
+/* output: a chosen folder (fixed names, overwritten each time → LayOut just updates references) or plain downloads */
+let outDir=null;
+async function pickOutDir(){
+  if(!window.showDirectoryPicker){$('panelDir').textContent='이 브라우저는 폴더 지정이 안 돼요 (Chrome·Edge·Whale에서 가능). 다운로드 폴더로 받아요.';return;}
+  try{outDir=await window.showDirectoryPicker({id:'pavilion-panel',mode:'readwrite'});$('panelDir').textContent='저장 폴더: '+outDir.name+' (같은 이름으로 덮어써요)';}catch(e){}
+}
+async function saveOut(blob,name){
+  if(outDir){try{const fh=await outDir.getFileHandle(name,{create:true}),w=await fh.createWritable();await w.write(blob);await w.close();return;}catch(e){console.warn(e);}}
+  downloadBlob(blob,name);
+}
+const toPNG=c=>new Promise(r=>c.toBlob(r,'image/png'));
+const tick=()=>new Promise(r=>setTimeout(r,30));
+function panelInfo(){
+  let txt='파빌리온 패널 정보\n시드: '+lastSeed+'\n'+$('frameinfo').textContent+'\n';
+  txt+=[...$('stats').children].map(d=>d.querySelector('span').textContent+' '+d.querySelector('b').textContent).join(' · ')+'\n';
+  txt+='모듈 수: '+PANEL_FAM.filter(f=>f.id!=='frame').map(f=>f.name+' '+moduleCount(root,f.id)).join(' · ')+'\n';
+  txt+='층수 설정: '+(ui.floors||'자동')+' · 브레이싱: '+({graded:'층별 차등',uniform:'통일',off:'없음'})[ui.brace]+'\n';
+  return txt;
+}
+async function panelOut(which){
+  if(!root)return;
+  const tr=$('pTransparent').checked,st=$('panelNote'),btns=[...document.querySelectorAll('#panelBox button')];
+  btns.forEach(b=>b.disabled=true);
+  try{
+    const jobs={matrix:['panel_matrix.png',panelMatrix],exploded:['panel_exploded.png',panelExploded],floors:['panel_floors.png',panelFloors]};
+    const list=which==='all'?Object.keys(jobs):[which];
+    for(const k of list){st.textContent=jobs[k][0]+' 만드는 중…';await tick();await saveOut(await toPNG(jobs[k][1](tr)),jobs[k][0]);}
+    if(which==='all'){
+      st.textContent='pavilion.dae 만드는 중…';await tick();
+      await saveOut(new Blob([daeString()],{type:'model/vnd.collada+xml'}),'pavilion.dae');
+      await saveOut(new Blob(['﻿'+panelInfo()],{type:'text/plain;charset=utf-8'}),'panel_info.txt');
+    }
+    st.textContent=(which==='all'?'5개 파일':list.map(k=>jobs[k][0]).join(', '))+' 저장 완료 · '+(outDir?outDir.name+' 폴더':'다운로드 폴더');
+  }catch(e){console.error(e);st.textContent='출력 중 오류: '+e.message;}
+  finally{btns.forEach(b=>b.disabled=false);}
+}
+
 /* ================= THREE SETUP ================= */
 const vp=document.getElementById('vp'),cv=document.getElementById('cv');
 const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
@@ -1261,6 +1482,11 @@ new ResizeObserver(resize).observe(vp);
 document.getElementById('resetview').addEventListener('click',fitView);
 document.getElementById('exportdae').addEventListener('click',exportDAE);
 document.getElementById('exportcsv').addEventListener('click',exportCSV);
+document.getElementById('panelDirBtn').addEventListener('click',pickOutDir);
+document.getElementById('pMatrix').addEventListener('click',()=>panelOut('matrix'));
+document.getElementById('pExploded').addEventListener('click',()=>panelOut('exploded'));
+document.getElementById('pFloors').addEventListener('click',()=>panelOut('floors'));
+document.getElementById('pAll').addEventListener('click',()=>panelOut('all'));
 
 /* ================= UI ================= */
 const ui={mode:'discover',draw:9,size:'S',people:'one',floors:0,brace:'graded',joints:true,struct:false,pick:new Set(EL.filter(e=>e.first).map(e=>e.n))};
@@ -1330,7 +1556,7 @@ function run(){
   const notes=[];
   const {pool,frame,autoFrame}=pickPool(base,notes);
   if(root){scene.remove(root);root.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();});}
-  root=new THREE.Group();scene.add(root);
+  root=new THREE.Group();root.userData.panelRoot=true;scene.add(root);
   const res=generate(pool,frame,ui.size,seedEl.value,notes,{floors:ui.floors,brace:ui.brace});
   res.counts[frame]=1; if(autoFrame) res.auto.add(frame);
   renderAll(res,seedEl.value);lastSeed=seedEl.value;applyStruct();
