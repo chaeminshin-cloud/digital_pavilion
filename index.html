@@ -192,6 +192,32 @@ summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--muted);letter-
       <p class="sub" style="margin:0" id="panelNote">매트릭스는 지금 원소·틀 그대로 1~5층 × 배치 3개를 같은 축척으로 그려요. 지금 보고 있는 안은 주황 테두리로 표시돼요. 모두 출력하면 PNG 3장과 pavilion.dae, panel_info.txt가 저장돼요.</p>
     </section>
 
+    <section class="stack" id="drawBox">
+      <h2>⑥ 도면 출력 · 지금 보고 있는 안을 잘라서 그려요</h2>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn2" id="dPlan">층별 평면도 1:100</button>
+        <button class="btn2" id="dSec">단면도 1:100</button>
+        <button class="btn2" id="dSec50">대표 단면 1:50</button>
+        <button class="btn2" id="dElev">입면도 1:100</button>
+        <button class="btn2" id="dUnit">유닛 상세 1:20</button>
+        <button class="btn2" id="dRow">유닛 비교 1:50</button>
+        <button class="btn2" id="dDxf">유닛 CAD (.dxf)</button>
+      </div>
+      <button class="btn" id="dAll">도면 모두 출력</button>
+      <p class="sub" style="margin:0" id="drawNote">⑤에서 고른 폴더에 저장돼요. PNG는 300dpi라 100% 크기로 넣으면 축척이 맞아요. DXF는 mm 단위 실제 크기예요.</p>
+      <a id="drawPrev" target="_blank" hidden><img alt="방금 만든 도면 미리보기" style="width:100%;display:block;border:1px solid var(--line);border-radius:6px;background:#fff"></a>
+    </section>
+
+    <section class="stack" id="repBox">
+      <h2>대표안 · 도면과 패널에 쓸 배치 하나</h2>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn2" id="repLoad">대표안 불러오기</button>
+        <button class="btn2" id="repSave">지금 안을 대표안으로</button>
+        <button class="btn2" id="repLink">링크 복사</button>
+      </div>
+      <p class="sub" style="margin:0" id="repNote"></p>
+    </section>
+
     <section class="stack">
       <div class="row">
         <input type="text" id="seed" aria-label="시드" spellcheck="false">
@@ -227,6 +253,7 @@ summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--muted);letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/ColladaExporter.js"></script>
+<script src="drawings.js"></script>
 <script>
 (function(){
 const PI=Math.PI,SQ3=Math.sqrt(3),S=3;
@@ -378,23 +405,31 @@ function makeCells(frame,sz,r,target){
 }
 
 /* ================= ENGINE ================= */
+/* one table for the 3D model and the unit drawings. h = outer height, yb = underside above the storey level.
+   walls, floor and roof are all CT thick, so the clear height is h - 2*CT. */
+const CT=.1;
+const CAPS={
+  5:{h:2.4,yb:.15,use:'1인 생활 (침대·책상)'},   6:{h:1.05,yb:.15,yb2:1.3,use:'수면 (위아래 1인씩)'},
+  7:{h:2.4,yb:.15,use:'1인 생활 (전망 쪽 침대)'}, 8:{h:2.0,yb:.15,use:'공용 거실·작업실'},
+  9:{h:2.0,yb:.15,use:'1인 작업'},               10:{h:2.4,yb:.15,use:'공용 모임 (둘레 벤치)'},
+  11:{h:1.4,yb:1.0,use:'바닥에 앉아 쉬는 자리'},        12:{h:1.8,yb:.08,use:'앉아서 보는 전망 자리'}};
 const shrinkP=(pts,f)=>{const c=cen(pts);return pts.map(p=>add(c,mul(sub(p,c),f)));};
 function doorSpec(cells,c,o,dc,k){
   const n=edgeOut(dc.poly,k),y0=c.level*S;
-  if(o.n===10) return[{p:add(dc.hexC,mul(n,2.4*SQ3/2+.04)),n,y:y0+.2,w:.9,h:2.0}];
+  if(o.n===10) return[{p:add(dc.hexC,mul(n,2.4*SQ3/2-.05)),n,y:y0+.25,w:.9,h:2.0}];
   if(o.n===9){let pts=shrinkP(c.poly,.73);if(o.out!==undefined){const on=edgeOut(c.poly,o.out);pts=pts.map(p=>add(p,mul(on,.9)));}
-    const m=mul(add(pts[k],pts[(k+1)%3]),.5);return[{p:add(m,mul(n,.1)),n,y:y0+.2,w:.8,h:1.75}];}
+    const m=mul(add(pts[k],pts[(k+1)%3]),.5);return[{p:add(m,mul(n,-.05)),n,y:y0+.25,w:.8,h:1.75}];}
   if(o.n===8){const A=cells[o.pair[0]],Bc=cells[o.pair[1]],pc=mul(add(A.c,Bc.c),.5),dir=nrm(sub(Bc.c,A.c));
     const along=Math.abs(n[0]*dir[0]+n[1]*dir[1])>.9,t=sub(dc.c,pc);
-    const p=along?add(pc,mul(n,2.73)):add(add(pc,mul(dir,t[0]*dir[0]+t[1]*dir[1])),mul(n,1.2));
-    return[{p,n,y:y0+.2,w:.9,h:1.85}];}
+    const p=along?add(pc,mul(n,2.65)):add(add(pc,mul(dir,t[0]*dir[0]+t[1]*dir[1])),mul(n,1.12));
+    return[{p,n,y:y0+.25,w:.9,h:1.75}];}
   let cc=c.c,dn=n;
   if(o.n===7){const on=edgeOut(c.poly,o.out);cc=add(c.c,mul(on,1.5));dn=mul(on,-1);}
   const alongX=Math.abs(dn[0]*c.fr.x[0]+dn[1]*c.fr.x[1])>.9;
-  const half=alongX?1.2:(o.n===11?1.0:1.17),p=add(cc,mul(dn,half+.03));
-  if(o.n===6) return[{p,n:dn,y:y0+.25,w:.8,h:.75},{p,n:dn,y:y0+1.42,w:.8,h:.75,rungs:true}];
-  if(o.n===11) return[{p,n:dn,y:y0+1.12,w:.8,h:1.15,steps:true,base:y0}];
-  return[{p,n:dn,y:y0+.2,w:.85,h:1.85}];
+  const half=alongX?1.2:(o.n===11?1.0:1.17),p=add(cc,mul(dn,half-.05));
+  if(o.n===6) return[{p,n:dn,y:y0+.25,w:.8,h:.75},{p,n:dn,y:y0+1.4,w:.8,h:.75,rungs:true}];
+  if(o.n===11) return[{p,n:dn,y:y0+1.1,w:.8,h:1.15,steps:true,base:y0}];
+  return[{p,n:dn,y:y0+.25,w:.85,h:2.0}];
 }
 function generate(pool,frame,sizeKey,seed,notes,opt){
   opt=opt||{};
@@ -676,7 +711,10 @@ function generate(pool,frame,sizeKey,seed,notes,opt){
   const reachFinal=reachSet();
   const doors=[],balconies=[],doorSet=new Set();
   caps.forEach(c=>{const o=c.occ;if(!o||o.cat!=='capsule'||!o.door)return;
-    doorSpec(cells,c,o,cells[o.door.id],o.door.k).forEach(d=>{d.cap=c.id;doors.push(d);}); acc.doors++;
+    doorSpec(cells,c,o,cells[o.door.id],o.door.k).forEach((d,i)=>{d.cap=c.id;d.n0=o.n;
+      /* threshold plate: the capsule face stands back from the cell edge, so bridge that gap */
+      if(!i&&o.n!==11){const dc=cells[o.door.id],k=o.door.k,m=mul(add(dc.poly[k],dc.poly[(k+1)%dc.poly.length]),.5),v=sub(m,d.p),g=o.n===7?.3:v[0]*d.n[0]+v[1]*d.n[1]-.05;if(g>.05&&g<.9)d.sill=g;}
+      doors.push(d);}); acc.doors++;
     if(o.door.mode!=='front') balconies.push({id:o.door.id,k:o.door.k,ladder:o.door.mode==='ladder',cap:c.id});
     doorSet.add(o.door.id+'|'+o.door.k);});
   acc.balc=balconies.filter(b=>!b.ladder).length;
@@ -843,15 +881,16 @@ const M={
   soil:new THREE.MeshStandardMaterial({roughness:1}),
   paving:new THREE.MeshStandardMaterial({roughness:1}),
   door:new THREE.MeshStandardMaterial({roughness:.5}),
+  furn:new THREE.MeshStandardMaterial({roughness:.85}),
   ground:new THREE.MeshStandardMaterial({roughness:1})
 };
 (function(){const c=document.createElement('canvas');c.width=552;c.height=520;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,552,520);x.fillStyle='#000';
   for(let i=5;i<552;i+=10)for(let j=5;j<520;j+=10){x.beginPath();x.arc(i,j,2.2,0,PI*2);x.fill();}M.perf.alphaMap=new THREE.CanvasTexture(c);})();
-const MAT_NAME={frame:'R1_뼈대',brace:'R1_브레이싱',joint:'R1_조인트',capsule:'R2_캡슐',deck:'R3_바닥',deckGlass:'R3_반투명바닥',stair:'R4_계단',facade:'파사드',perf:'파사드_타공',cloth:'파사드_천막',glassF:'파사드_유리',leaf:'그린_식재',pot:'그린_화분줄기',soil:'그린_토양',paving:'R3_중정포장',door:'R2_캡슐문'};
-const EXPORT_COL={frame:'#1c2125',brace:'#a23b84',joint:'#138a99',capsule:'#a3b4dc',deck:'#cf3439',deckGlass:'#cf3439',stair:'#df7f22',facade:'#676a86',perf:'#676a86',cloth:'#676a86',glassF:'#676a86',leaf:'#3b8a4d',pot:'#5f686d',soil:'#464d52',paving:'#a5aaa8',door:'#2a3550'};
+const MAT_NAME={frame:'R1_뼈대',brace:'R1_브레이싱',joint:'R1_조인트',capsule:'R2_캡슐',deck:'R3_바닥',deckGlass:'R3_반투명바닥',stair:'R4_계단',facade:'파사드',perf:'파사드_타공',cloth:'파사드_천막',glassF:'파사드_유리',leaf:'그린_식재',pot:'그린_화분줄기',soil:'그린_토양',paving:'R3_중정포장',door:'R2_캡슐문',furn:'R2_가구'};
+const EXPORT_COL={frame:'#1c2125',brace:'#a23b84',joint:'#138a99',capsule:'#a3b4dc',deck:'#cf3439',deckGlass:'#cf3439',stair:'#df7f22',facade:'#676a86',perf:'#676a86',cloth:'#676a86',glassF:'#676a86',leaf:'#3b8a4d',pot:'#5f686d',soil:'#464d52',paving:'#a5aaa8',door:'#2a3550',furn:'#c9b591'};
 let lastSeed='';
 /* structure view: ghost the infill, hide facade/green so frame + braces + joints read clearly */
-const GHOST=['capsule','deck','deckGlass','stair','door','paving'];
+const GHOST=['capsule','furn','deck','deckGlass','stair','door','paving'];
 function applyStruct(){
   GHOST.forEach(k=>{const m=M[k];if(!m.userData.base)m.userData.base={t:m.transparent,o:m.opacity,dw:m.depthWrite};const b=m.userData.base;
     if(ui.struct){m.transparent=true;m.opacity=.13;m.depthWrite=false;}else{m.transparent=b.t;m.opacity=b.o;m.depthWrite=b.dw;}m.needsUpdate=true;});
@@ -929,7 +968,7 @@ function applyColors(scene){
   M.frame.color=ink; M.brace.color=c('--brace'); M.joint.color=c('--joint'); M.person.color=c('--person'); M.route.color=c('--person'); M.capsule.color=c('--capsule').lerp(bg,dark?.55:.62); M.capLine.color=c('--capsule');
   M.deck.color=c('--deck'); M.deckGlass.color=c('--deck'); M.stair.color=c('--stair');
   ['facade','perf','cloth','glassF'].forEach(k=>M[k].color=c('--facade'));
-  M.leaf.color=c('--green'); M.pot.color=c('--muted'); M.soil.color=c('--muted').lerp(ink,.35); M.paving.color=c('--muted').lerp(bg,.5); M.door.color=ink.clone().lerp(c('--capsule'),.35);
+  M.leaf.color=c('--green'); M.pot.color=c('--muted'); M.soil.color=c('--muted').lerp(ink,.35); M.paving.color=c('--muted').lerp(bg,.5); M.door.color=ink.clone().lerp(c('--capsule'),.35); M.furn.color=new THREE.Color('#c9b591').lerp(bg,dark?.35:.15);
   M.ground.color=bg.clone().lerp(ink,dark?.04:.05);
   if(grid){scene.remove(grid);grid.geometry.dispose();}
   grid=new THREE.GridHelper(150,50,c('--line'),c('--line')); grid.position.y=.004; scene.add(grid);
@@ -943,16 +982,64 @@ function bar(g,p,q,t,mat){const a=new THREE.Vector3(...p),b=new THREE.Vector3(..
   const m=new THREE.Mesh(UNIT,mat||M.frame);m.scale.set(t,L+t,t);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(UPV,d.normalize());g.add(sh(m));}
 function polySlab(g,pts,y0,t,mat){const s=new THREE.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],-p[1]):s.moveTo(p[0],-p[1]));
   const geo=new THREE.ExtrudeGeometry(s,{depth:t,bevelEnabled:false});geo.rotateX(-PI/2);geo.translate(0,y0,0);g.add(sh(new THREE.Mesh(geo,mat)));}
-function roundedPoly(pts,r){const n=pts.length,A=[],Bp=[];
-  for(let i=0;i<n;i++){const c=pts[i],v1=nrm(sub(pts[(i-1+n)%n],c)),v2=nrm(sub(pts[(i+1)%n],c));A[i]=add(c,mul(v1,r));Bp[i]=add(c,mul(v2,r));}
-  const s=new THREE.Shape();s.moveTo(A[0][0],A[0][1]);for(let i=0;i<n;i++){s.quadraticCurveTo(pts[i][0],pts[i][1],Bp[i][0],Bp[i][1]);const a=A[(i+1)%n];s.lineTo(a[0],a[1]);}return s;}
 function outline(g,geo,pos){const l=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),M.capLine);if(pos)l.position.copy(pos);g.add(l);}
-function capRect(g,w,h,d,cx,y0,cz){const b=.07,iw=w-2*b,ih=h-2*b,r=Math.min(iw,ih)*.28;
-  const geo=new THREE.ExtrudeGeometry(roundedPoly([[-iw/2,-ih/2],[iw/2,-ih/2],[iw/2,ih/2],[-iw/2,ih/2]],r),{depth:d-2*b,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:3,curveSegments:8});
-  geo.translate(0,0,-(d-2*b)/2);const m=new THREE.Mesh(geo,M.capsule);m.position.set(cx,y0+h/2,cz);g.add(sh(m));outline(g,geo,m.position);}
-function capPrism(g,pts,y0,h,r){const b=.07;
-  const geo=new THREE.ExtrudeGeometry(roundedPoly(pts.map(p=>[p[0],-p[1]]),r),{depth:h-2*b,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:3,curveSegments:8});
-  geo.rotateX(-PI/2);geo.translate(0,y0+b,0);g.add(sh(new THREE.Mesh(geo,M.capsule)));outline(g,geo);}
+/* ---------- capsule shells: hollow, CT thick on every side, with a real opening where the door is ---------- */
+function roundPts(pts,r,seg){const n=pts.length,out=[];seg=seg||6;
+  for(let i=0;i<n;i++){const c=pts[i],a=add(c,mul(nrm(sub(pts[(i-1+n)%n],c)),r)),b=add(c,mul(nrm(sub(pts[(i+1)%n],c)),r));
+    for(let j=0;j<=seg;j++){const t=j/seg,u=1-t;out.push([u*u*a[0]+2*u*t*c[0]+t*t*b[0],u*u*a[1]+2*u*t*c[1]+t*t*b[1]]);}}
+  let A=0;out.forEach((p,i)=>{const q=out[(i+1)%out.length];A+=p[0]*q[1]-q[0]*p[1];});return A<0?out.reverse():out;}
+const rectPts=(hw,hh)=>[[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]];
+/* walk a CCW loop from (right side, y=yb) round the back to (right side, y=ya) — the loop minus the opening */
+function openLoop(L,ya,yb){const n=L.length,at=y=>{for(let i=0;i<n;i++){const p=L[i],q=L[(i+1)%n];if(p[0]>0&&q[0]>0&&p[1]<=y+1e-9&&q[1]>y+1e-9){const t=Math.max(0,(y-p[1])/(q[1]-p[1]));return{i,p:[p[0]+(q[0]-p[0])*t,y]};}}return null;};
+  const A=at(yb),B0=at(ya);if(!A||!B0)return L.slice();
+  const out=[A.p];for(let i=(A.i+1)%n,g=0;g<n;g++,i=(i+1)%n){out.push(L[i]);if(i===B0.i)break;}out.push(B0.p);return out;}
+const gapRing=(outer,inner,ya,yb)=>openLoop(outer,ya,yb).concat(openLoop(inner,ya,yb).reverse());
+const toShape=(pts,hole)=>{const s=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],p[1])));if(hole)s.holes.push(new THREE.Path(hole.map(p=>new THREE.Vector2(p[0],p[1]))));return s;};
+const extr=(shape,depth)=>new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false});
+/* where a rounded edge turns away from view: only the orthographic drawings use these, the 3D view keeps them hidden */
+function silLines(g,a){const l=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(a,3)),M.capLine);l.visible=false;l.userData.sil=true;g.add(l);}
+function shellMesh(g,geo){const m=new THREE.Mesh(geo,M.capsule);m.userData.noEdge=true;g.add(sh(m));}
+/* door = {side:'x'|'z', s:±1, u:offset along the face, w, y0,y1 above the capsule underside} */
+function capRect(g,w,h,d,cx,y0,cz,door){
+  const r=Math.min(.2,h*.2),O=roundPts(rectPts(w/2,h/2),r),I=roundPts(rectPts(w/2-CT,h/2-CT),r-CT/2),cy=y0+h/2;
+  const put=(geo,z)=>{geo.translate(cx,cy,cz+z);shellMesh(g,geo);};
+  const ya=door?Math.max(door.y0-h/2,-h/2+CT):0,yb=door?Math.min(door.y1-h/2,h/2-CT):0;
+  if(door&&door.side==='x'){const a=door.u-door.w/2,b=door.u+door.w/2;
+    let gp=gapRing(O,I,ya,yb);if(door.s<0)gp=gp.map(p=>[-p[0],p[1]]).reverse();
+    put(extr(toShape(O,I),a+d/2),-d/2);put(extr(toShape(gp),b-a),a);put(extr(toShape(O,I),d/2-b),b);
+  }else put(extr(toShape(O,I),d),-d/2);
+  [-1,1].forEach(s=>{let P=I;
+    if(door&&door.side==='z'&&door.s===s){const x0=door.u-door.w/2,x1=door.u+door.w/2;
+      /* I starts at the left-bottom corner and runs CCW; cut a notch up from the flat bottom */
+      const bot=-h/2+CT,L=I.filter(p=>!(Math.abs(p[1]-bot)<1e-6&&p[0]>x0&&p[0]<x1)),i=L.findIndex((p,k)=>{const q=L[(k+1)%L.length];return Math.abs(p[1]-bot)<1e-6&&Math.abs(q[1]-bot)<1e-6&&p[0]<=x0&&q[0]>=x1;});
+      if(i>=0)P=L.slice(0,i+1).concat([[x0,bot],[x0,yb],[x1,yb],[x1,bot]],L.slice(i+1));}
+    put(extr(toShape(P),CT),s>0?d/2-CT:-d/2);});
+  const lo=extr(toShape(O),d),li=extr(toShape(I),d-2*CT);lo.translate(cx,cy,cz-d/2);li.translate(cx,cy,cz-d/2+CT);outline(g,lo);outline(g,li);lo.dispose();li.dispose();
+  const hw=w/2,hh=h/2,q=[];[[hw,hh-r],[hw-r,hh]].forEach(([a,b])=>[1,-1].forEach(i=>[1,-1].forEach(j=>q.push(cx+a*i,cy+b*j,cz-d/2,cx+a*i,cy+b*j,cz+d/2))));silLines(g,q);
+}
+/* prism capsule (triangle, hexagon). n = door direction in plan */
+function capPrism(g,pts,y0,h,r,n,dw,dy0,dy1){
+  const c=cen(pts),e=mul(add(pts[0],pts[1]),.5),ap=dist(e,c),f=(ap-CT)/ap,N=n||[1,0],T=[-N[1],N[0]];
+  const loc=p=>{const v=sub(p,c);return[v[0]*N[0]+v[1]*N[1],v[0]*T[0]+v[1]*T[1]];},wor=q=>add(c,add(mul(N,q[0]),mul(T,q[1])));
+  const O=roundPts(pts.map(loc),r),I=O.map(p=>mul(p,f)),fl=L=>L.map(wor).map(p=>[p[0],-p[1]]).reverse();
+  const put=(P,H,ya,yb)=>{if(yb-ya<1e-4)return null;const geo=extr(toShape(fl(P),H&&fl(H)),yb-ya);geo.rotateX(-PI/2);geo.translate(0,ya,0);return geo;};
+  const y1=y0+h,add1=geo=>geo&&shellMesh(g,geo);
+  add1(put(O,null,y0,y0+CT));add1(put(O,null,y1-CT,y1));
+  if(n){const t=Math.min(dy1,y1-CT);add1(put(gapRing(O,I,-dw/2,dw/2),null,y0+CT,t));add1(put(O,I,t,y1-CT));}
+  else add1(put(O,I,y0+CT,y1-CT));
+  const lo=put(O,null,y0,y1),li=put(I,null,y0+CT,y1-CT);outline(g,lo);outline(g,li);lo.dispose();li.dispose();
+  const q=[];O.forEach((p,i)=>{if(i%7===0||i%7===6){const v=wor(p);q.push(v[0],y0,v[1],v[0],y1,v[1]);}});silLines(g,q);
+}
+/* furniture, laid out from the door: a = sideways, b = distance in from the door wall, y = above the capsule floor */
+function furnish(g,n,cx,cz,W,D,door,yf,bench){
+  const dr=door||{side:'z',s:1};
+  const box=(w,h,d,a,y,b)=>{const q=D/2-b;if(dr.side==='z')B(g,w,h,d,cx+a,yf+y+h/2,cz+dr.s*q,M.furn);else B(g,d,h,w,cx+dr.s*q,yf+y+h/2,cz+a,M.furn);};
+  if(n===5||n===7){box(2.0,.4,.9,0,0,D-.45);box(2.0,.03,.25,0,1.55,D-.125);
+    box(.5,.04,1.0,-(W/2-.25),.7,.6);box(.46,.7,.04,-(W/2-.25),0,.12);box(.34,.44,.34,-(W/2-.42),0,.62);}
+  else if(n===6)box(1.4,.15,2.0,0,0,D-1.0);
+  else if(n===11){box(W-.1,.15,.9,0,0,D-.45);}
+  else if(n===12){box(.9,.32,.6,0,0,D*.55);box(W-.2,.08,.6,0,0,D-.32);}
+}
 function shrub(g,x,y,z,r){const m=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),M.leaf);m.position.set(x,y,z);g.add(sh(m));}
 function localRot(c,y0,rot){const o=new THREE.Group();o.position.set(c.c[0],y0,c.c[1]);o.rotation.y=c.fr.th+rot*PI/2;const i=new THREE.Group();i.position.set(-1.5,0,-1.5);o.add(i);root.add(o);return i;}
 function local(p0,y0,th){const g=new THREE.Group();g.position.set(p0[0],y0,p0[1]);g.rotation.y=th;root.add(g);return g;}
@@ -973,11 +1060,14 @@ const shrink=(pts,f)=>{const c=cen(pts);return pts.map(p=>add(c,mul(sub(p,c),f))
 function capMount(g,m){
   if(!ui.joints) return;
   const P=(x,y,z)=>m.swap?[z,y,x]:[x,y,z],cube=(x,y,z,s)=>{const p=P(x,y,z);B(g,s,s,s,p[0],p[1],p[2],M.joint);};
+  const rail=(p,q)=>bar(g,p,q,.075,M.joint); /* 75 tall: sits exactly between beam top (+75) and capsule underside (+150) */
   const span=m.span||3,cx=m.colsX||[0,span],ex0=Math.min(0,m.x0),ex1=Math.max(span,m.x1),yb=m.yb;
   [m.z0+.35,m.z1-.35].forEach(z=>{
-    bar(g,P(ex0,yb-.05,z),P(ex1,yb-.05,z),.1,M.joint);
-    if(m.tie){const xe=m.tie>0?ex1:ex0,xf=m.tie>0?span:0;bar(g,P(xe,yb-.05,z),P(xf,S,z),.04,M.joint);cube(xe,yb-.05,z,.14);cube(xf,S-.07,z,.14);}
+    rail(P(ex0,yb-.0375,z),P(ex1,yb-.0375,z));
   });
+  /* tie rods run just outside the capsule's side walls, from a cross rail under its nose up to the top beam */
+  if(m.tie){const xe=(m.tie>0?ex1:ex0)-m.tie*.1,xf=m.tie>0?span:0,za=m.z0-.1,zb=m.z1+.1;rail(P(xe,yb-.0375,za),P(xe,yb-.0375,zb));
+    [za,zb].forEach(z=>{bar(g,P(xe,yb-.0375,z),P(xf,S,z),.04,M.joint);cube(xe,yb-.0375,z,.12);cube(xf,S-.07,z,.14);});}
   const xs=[m.x0,m.x1,...cx.filter(v=>v>m.x0+.1&&v<m.x1-.1)];
   xs.forEach(x=>[m.z0,m.z1].forEach(z=>{
     const col=cx.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a),cz=z<1.5?0:3;
@@ -1036,8 +1126,9 @@ function renderDoor(d){
   const th=Math.atan2(d.n[0],d.n[1]),side=[d.n[1],-d.n[0]];
   B(root,d.w,d.h,.06,d.p[0],d.y+d.h/2,d.p[1],M.door,0,th);
   B(root,d.w*.12,.06,.05,d.p[0]+d.n[0]*.05+side[0]*d.w*.32,d.y+d.h*.48,d.p[1]+d.n[1]*.05+side[1]*d.w*.32,M.joint,0,th);
-  if(d.rungs) for(let i=1;i<=3;i++){const a=add(d.p,add(mul(d.n,.2),mul(side,.25))),b=add(d.p,add(mul(d.n,.2),mul(side,-.25))),y=d.y-1.2+i*.32;bar(root,[a[0],y,a[1]],[b[0],y,b[1]],.03,M.stair);}
-  if(d.steps) [[.67,.2],[.33,.5]].forEach(([h,o])=>{const q=add(d.p,mul(d.n,o));B(root,.9,h,.3,q[0],d.base+h/2,q[1],M.stair,0,th);});
+  if(d.sill){const q=add(d.p,mul(d.n,.05+d.sill/2));B(root,d.w,.04,d.sill,q[0],d.y-.02,q[1],M.joint,0,th);}
+  if(d.rungs) for(let i=1;i<=3;i++){const a=add(d.p,add(mul(d.n,.28),mul(side,.25))),b=add(d.p,add(mul(d.n,.28),mul(side,-.25))),y=d.y-1.2+i*.32;bar(root,[a[0],y,a[1]],[b[0],y,b[1]],.03,M.stair);}
+  if(d.steps) [[.67,.28],[.33,.58]].forEach(([h,o])=>{const q=add(d.p,mul(d.n,o));B(root,.9,h,.3,q[0],d.base+h/2,q[1],M.stair,0,th);});
 }
 function renderBalcony(res,bk){
   const c=res.cells[bk.id],p=c.poly[bk.k],q=c.poly[(bk.k+1)%c.poly.length],n=edgeOut(c.poly,bk.k),L=dist(p,q),u=nrm(sub(q,p)),y0=c.level*S;
@@ -1053,6 +1144,10 @@ function renderBalcony(res,bk){
 function renderBody(c,res,r){
   const o=c.occ; if(!o||o.n===0) return;
   const y0=c.level*S;
+  const ds=o.cat==='capsule'&&o.door?doorSpec(res.cells,c,o,res.cells[o.door.id],o.door.k):null;
+  /* door in the coordinates of a rectangular capsule whose local origin/axes are org,xv,zv and centre is cx,cz */
+  const doorL=(d,org,xv,zv,cx,cz,yb)=>{if(!d)return null;const v=sub(d.p,org),lx=v[0]*xv[0]+v[1]*xv[1],lz=v[0]*zv[0]+v[1]*zv[1],nx=d.n[0]*xv[0]+d.n[1]*xv[1],nz=d.n[0]*zv[0]+d.n[1]*zv[1];
+    const X=Math.abs(nx)>.5;return{side:X?'x':'z',s:Math.sign(X?nx:nz),u:X?lz-cz:lx-cx,w:d.w,y0:d.y-y0-yb,y1:d.y-y0-yb+d.h};};
   if(o.pair){
     if(!o.main) return;
     const A=res.cells[o.pair[0]],Bc=res.cells[o.pair[1]];
@@ -1063,7 +1158,8 @@ function renderBody(c,res,r){
     }
     const dir=nrm(sub(Bc.c,A.c)),z=[-dir[1],dir[0]],org=sub(sub(A.c,mul(dir,1.5)),mul(z,1.5));
     const g=local(org,y0,Math.atan2(-dir[1],dir[0]));
-    if(o.n===8){capRect(g,5.4,2.0,2.34,3,.15,1.5);capMount(g,{x0:.3,x1:5.7,z0:.33,z1:2.67,yb:.15,h:2,span:6,colsX:[0,3,6]});}
+    if(o.n===8){const dl=doorL(ds&&ds[0],org,dir,z,3,1.5,.15);capRect(g,5.4,CAPS[8].h,2.34,3,.15,1.5,dl);
+      const far=dl&&dl.side==='z'?-dl.s:1;B(g,4.6,.42,.5,3,.46,1.5+far*.82,M.furn);B(g,1.8,.04,.6,3,.97,1.5+far*.17,M.furn);[-.8,.8].forEach(x=>B(g,.04,.7,.5,3+x,.6,1.5+far*.17,M.furn));capMount(g,{x0:.3,x1:5.7,z0:.33,z1:2.67,yb:.15,h:2,span:6,colsX:[0,3,6]});}
     else if(o.n===25){const n=14,rs=3/n,t=.28,x0=1.04;for(let s=0;s<n;s++)B(g,t,.05,1.0,x0+t*(s+.5),rs*(s+1),1.5,M.stair);
       const L=Math.hypot(n*t,3),a=Math.atan2(3,n*t);B(g,L,.2,.05,x0+n*t/2,1.5,1.0,M.stair,a);B(g,L,.2,.05,x0+n*t/2,1.5,2.0,M.stair,a);}
     else if(o.n===27){const a=Math.atan2(.5,6);B(g,Math.hypot(6,.5),.15,1.2,3,.325,1.5,M.stair,a);bar(g,[0,1.05,.9],[6,1.55,.9],.04,M.stair);bar(g,[0,1.05,2.1],[6,1.55,2.1],.04,M.stair);}
@@ -1072,14 +1168,18 @@ function renderBody(c,res,r){
   if(o.group){
     if(!o.main) return;
     const hc=res.cells[o.group.ids[0]].hexC;
-    if(o.n===10){capPrism(root,hexPts(2.4,hc[0],hc[1]),y0+.15,2.4,.35);prismMount(hexPts(2.4,hc[0],hc[1]),hexPts(S,hc[0],hc[1]),y0,y0+.15,2.4);}
+    if(o.n===10){const d=ds&&ds[0],hp=hexPts(2.4,hc[0],hc[1]);capPrism(root,hp,y0+.15,CAPS[10].h,.35,d&&d.n,d&&d.w,d&&d.y,d&&d.y+d.h);
+      for(let k=0;k<6;k++){const n=edgeOut(hp,k);if(d&&n[0]*d.n[0]+n[1]*d.n[1]>.9)continue;const q=add(hc,mul(n,2.4*SQ3/2-CT-.225));B(root,1.5,.42,.45,q[0],y0+.46,q[1],M.furn,0,Math.atan2(n[0],n[1]));}
+      prismMount(hexPts(2.4,hc[0],hc[1]),hexPts(S,hc[0],hc[1]),y0,y0+.15,2.4);}
     if(o.n===26){bar(root,[hc[0],y0,hc[1]],[hc[0],y0+3,hc[1]],.2,M.stair);
       for(let i=0;i<18;i++){const a=i*20*PI/180,m=B(root,1.4,.05,.36,hc[0]+.8*Math.cos(a),y0+(i+1)*3/18,hc[1]+.8*Math.sin(a),M.stair);m.rotation.y=-a;}}
     return;
   }
   if(o.court){ if(o.main) polySlab(root,hexPts(S,o.hexC[0],o.hexC[1]),0,.04,M.paving); return; }
   if(c.shape==='tri'){
-    if(o.n===9){let pts=shrink(c.poly,.73);if(o.out!==undefined){const n=edgeOut(c.poly,o.out);pts=pts.map(p=>add(p,mul(n,.9)));}capPrism(root,pts,y0+.15,2.0,.3);prismMount(pts,c.poly,y0,y0+.15,2.0);}
+    if(o.n===9){let pts=shrink(c.poly,.73);if(o.out!==undefined){const n=edgeOut(c.poly,o.out);pts=pts.map(p=>add(p,mul(n,.9)));}const d=ds&&ds[0];capPrism(root,pts,y0+.15,CAPS[9].h,.3,d&&d.n,d&&d.w,d&&d.y,d&&d.y+d.h);
+      {const pc=cen(pts),ks=[0,1,2].filter(k=>{const n=edgeOut(pts,k);return!(d&&n[0]*d.n[0]+n[1]*d.n[1]>.9);}),n=edgeOut(pts,ks[0]),q=add(pc,mul(n,.3)),th=Math.atan2(n[0],n[1]);B(root,.9,.04,.4,q[0],y0+.97,q[1],M.furn,0,th);[-.42,.42].forEach(x=>B(root,.04,.7,.36,q[0]+Math.cos(th)*x,y0+.6,q[1]-Math.sin(th)*x,M.furn,0,th));}
+      prismMount(pts,c.poly,y0,y0+.15,2.0);}
     else if(o.n===14||o.n===20) triSlab(c,y0,.18,M.deck);
     else if(o.n===16) triSlab(c,y0,.06,M.deckGlass);
     else if(o.cat==='floor'&&holed(c)) triSlab(c,y0,.18,M.deck);
@@ -1092,12 +1192,16 @@ function renderBody(c,res,r){
   if(o.n===7){const on=edgeOut(c.poly,o.out),lx=on[0]*f.x[0]+on[1]*f.x[1],lz=on[0]*f.z[0]+on[1]*f.z[1];
     if(Math.abs(lx)>.5) B(g,1.5,.18,3,1.5-lx*.75,.09,1.5,M.deck); else B(g,3,.18,1.5,1.5,.09,1.5-lz*.75,M.deck);}
   switch(o.n){
-    case 5: case 7: {let ox=0,oz=0;if(o.out!==undefined){const n=edgeOut(c.poly,o.out);ox=(n[0]*f.x[0]+n[1]*f.x[1])*1.5;oz=(n[0]*f.z[0]+n[1]*f.z[1])*1.5;}capRect(g,2.4,2.0,2.34,1.5+ox,.15,1.5+oz);
-      if(Math.abs(ox)>.1) capMount(g,{x0:.3+ox,x1:2.7+ox,z0:.33,z1:2.67,yb:.15,h:2,tie:Math.sign(ox)});
-      else if(Math.abs(oz)>.1) capMount(g,{swap:true,x0:.33+oz,x1:2.67+oz,z0:.3,z1:2.7,yb:.15,h:2,tie:Math.sign(oz)});
-      else capMount(g,{x0:.3,x1:2.7,z0:.33,z1:2.67,yb:.15,h:2});break;}
-    case 6: capRect(g,2.4,1.05,2.34,1.5,.15,1.5);capRect(g,2.4,1.05,2.34,1.5,1.3,1.5);capMount(g,{x0:.3,x1:2.7,z0:.33,z1:2.67,yb:.15,h:2.2});break;
-    case 11: bar(g,[0,3,.7],[3,3,.7],.15);bar(g,[0,3,2.3],[3,3,2.3],.15);capRect(g,2.4,1.4,2.0,1.5,1.0,1.5);[[.6,.7],[2.4,.7],[.6,2.3],[2.4,2.3]].forEach(p=>{bar(g,[p[0],2.35,p[1]],[p[0],3,p[1]],.03);if(ui.joints){B(g,.22,.04,.22,p[0],2.42,p[1],M.joint);B(g,.13,.13,.13,p[0],2.98,p[1],M.joint);}});
+    case 5: case 7: {let ox=0,oz=0;if(o.out!==undefined){const n=edgeOut(c.poly,o.out);ox=(n[0]*f.x[0]+n[1]*f.x[1])*1.5;oz=(n[0]*f.z[0]+n[1]*f.z[1])*1.5;}const dl=doorL(ds&&ds[0],f.p0,f.x,f.z,1.5+ox,1.5+oz,.15);capRect(g,2.4,CAPS[o.n].h,2.34,1.5+ox,.15,1.5+oz,dl);
+      if(dl&&dl.side==='x')furnish(g,o.n,1.5+ox,1.5+oz,2.14,2.2,dl,.25);else furnish(g,o.n,1.5+ox,1.5+oz,2.2,2.14,dl,.25);
+      if(Math.abs(ox)>.1) capMount(g,{x0:.3+ox,x1:2.7+ox,z0:.33,z1:2.67,yb:.15,h:CAPS[5].h,tie:Math.sign(ox)});
+      else if(Math.abs(oz)>.1) capMount(g,{swap:true,x0:.33+oz,x1:2.67+oz,z0:.3,z1:2.7,yb:.15,h:CAPS[5].h,tie:Math.sign(oz)});
+      else capMount(g,{x0:.3,x1:2.7,z0:.33,z1:2.67,yb:.15,h:CAPS[5].h});break;}
+    case 6: [.15,1.3].forEach((yb,i)=>{const dl=doorL(ds&&ds[i],f.p0,f.x,f.z,1.5,1.5,yb);capRect(g,2.4,1.05,2.34,1.5,yb,1.5,dl);
+        if(dl&&dl.side==='x')furnish(g,6,1.5,1.5,2.14,2.2,dl,yb+CT);else furnish(g,6,1.5,1.5,2.2,2.14,dl,yb+CT);});
+      if(ui.joints)[[.55,.6],[2.45,.6],[.55,2.4],[2.45,2.4]].forEach(p=>B(g,.1,.1,.1,p[0],1.25,p[1],M.joint));
+      capMount(g,{x0:.3,x1:2.7,z0:.33,z1:2.67,yb:.15,h:2.2});break;
+    case 11: bar(g,[0,3,.7],[3,3,.7],.15);bar(g,[0,3,2.3],[3,3,2.3],.15);{const dl=doorL(ds&&ds[0],f.p0,f.x,f.z,1.5,1.5,1.0);capRect(g,2.4,1.4,2.0,1.5,1.0,1.5,dl);if(dl&&dl.side==='x')furnish(g,11,1.5,1.5,1.8,2.2,dl,1.1);else furnish(g,11,1.5,1.5,2.2,1.8,dl,1.1);}[[.6,.7],[2.4,.7],[.6,2.3],[2.4,2.3]].forEach(p=>{bar(g,[p[0],2.35,p[1]],[p[0],3,p[1]],.03);if(ui.joints){B(g,.22,.04,.22,p[0],2.42,p[1],M.joint);B(g,.13,.13,.13,p[0],2.98,p[1],M.joint);}});
       if(ui.joints)[[0,.7],[3,.7],[0,2.3],[3,2.3]].forEach(p=>B(g,.2,.2,.2,p[0],3,p[1],M.joint));break;
     case 13: for(let s=0;s<8;s++)B(g,.29,.08,3,.1875+s*.375,.04,1.5,M.deck);break;
     case 14: B(g,3,.18,3,1.5,.09,1.5,M.deck);break;
@@ -1127,7 +1231,7 @@ function renderFacade(f,res){
     for(let j=0;j<=13;j++){const a=at(L*.035),b=at(L*.965);bar(root,[a[0],y0+.2+j*.2,a[1]],[b[0],y0+.2+j*.2,b[1]],.012,M.facade);}}
 }
 /* every module instance becomes its own group — "05_캡슐 단층_2층_#3" — so SketchUp's Outliner lists modules one by one */
-const PART_NAME={capsule:'몸체',door:'문',joint:'부착부',deck:'바닥판',deckGlass:'바닥판',stair:'계단·사다리',frame:'프레임 부재',brace:'가새',facade:'패널',perf:'패널',cloth:'패널',glassF:'패널',leaf:'식재',pot:'화분·줄기',soil:'흙',paving:'포장'};
+const PART_NAME={capsule:'몸체',door:'문',furn:'가구',joint:'부착부',deck:'바닥판',deckGlass:'바닥판',stair:'계단·사다리',frame:'프레임 부재',brace:'가새',facade:'패널',perf:'패널',cloth:'패널',glassF:'패널',leaf:'식재',pot:'화분·줄기',soil:'흙',paving:'포장'};
 const matKey=m=>Object.keys(M).find(k=>M[k]===m)||'misc';
 function renderAll(res,seedStr){
   const r=makeRng('render|'+seedStr),main=root,bins={},instCnt={},capG={};
@@ -1159,15 +1263,21 @@ function renderAll(res,seedStr){
   res.doors.forEach(d=>{root=capG[d.cap]||root;renderDoor(d);});
   res.balconies.forEach(bk=>{root=capG[bk.cap]||root;renderBalcony(res,bk);});
   res.roof.forEach(x=>{into(x.n);const c=res.cells[x.id],y=(c.level+1)*S;inst(x.n,c.level+1,c.c);
-    if(x.n===12){const g=local(c.fr.p0,y,c.fr.th);capRect(g,2.4,1.8,2.34,1.5,.08,1.5);B(g,3,.08,.3,1.5,.04,.15,M.deck);if(ui.joints)[[.3,.33],[2.7,.33],[.3,2.67],[2.7,2.67]].forEach(p=>B(g,.24,.1,.24,p[0],.09,p[1],M.joint));
-      const gd=local(c.fr.p0,y,c.fr.th);B(gd,.8,1.45,.06,1.5,.18+.725,.3,M.door);
+    if(x.n===12){const g=local(c.fr.p0,y,c.fr.th);{const dl={side:'z',s:-1,u:0,w:.8,y0:.1,y1:1.55};capRect(g,2.4,1.8,2.34,1.5,.08,1.5,dl);furnish(g,12,1.5,1.5,2.2,2.14,dl,.18);}B(g,3,.08,.3,1.5,.04,.15,M.deck);if(ui.joints)[[.3,.33],[2.7,.33],[.3,2.67],[2.7,2.67]].forEach(p=>B(g,.24,.1,.24,p[0],.09,p[1],M.joint));
+      const gd=local(c.fr.p0,y,c.fr.th);B(gd,.8,1.45,.06,1.5,.18+.725,.38,M.door);
       into(28);inst(28,c.level,c.c,'지붕캡슐용');const gl=local(c.fr.p0,c.level*S,c.fr.th);ladder(gl,.3,.12);}
     else{polySlab(root,c.poly,y,.18,M.deck);polySlab(root,shrink(c.poly,.97),y+.18,.1,M.pot);polySlab(root,shrink(c.poly,.97),y+.28,.16,M.soil);polySlab(root,shrink(c.poly,.97),y+.44,.03,M.leaf);}
   });
   res.fac.forEach(f=>{into(f.n);const c=res.cells[f.id];inst(f.n,c.level,mul(add(c.poly[f.k],c.poly[(f.k+1)%c.poly.length]),.5));renderFacade(f,res);});
   res.greens.forEach(x=>{into(x.n);
     const c=x.id!==undefined?res.cells[x.id]:null;inst(x.n,c?c.level:0,x.at||x.p||(c&&c.c));
-    if(x.n===35){const a=add(c.c,mul(sub(c.poly[0],c.c),.35));plant(root,a[0],c.level*S+.18,a[1]);}
+    if(x.n===35){
+      /* keep the box (900 x 420) off any stair opening: take the first corner that is clear */
+      const clear=a=>{if(c.tcut&&dist(a,c.poly[0])<c.tcut+.5)return false;if((c.thole||[]).some(h=>dist(a,h.c)<h.r+.5))return false;if(!c.fr)return true;
+        const v=sub(a,c.fr.p0),lx=v[0]*c.fr.x[0]+v[1]*c.fr.x[1],lz=v[0]*c.fr.z[0]+v[1]*c.fr.z[1];return!(c.holes||[]).some(h=>lx+.45>h[0]&&lx-.45<h[1]&&lz+.21>h[2]&&lz-.21<h[3]);};
+      let a=null;for(const f of[.35,.6]){a=c.poly.map(p=>add(c.c,mul(sub(p,c.c),f))).find(clear);if(a)break;}
+      if(!a){res.counts[35]--;return;}
+      plant(root,a[0],c.level*S+.18,a[1]);}
     else if(x.n===36){const p=x.at||c.c;tree(root,p[0],p[1],r);}
     else if(x.n===37){bar(root,[x.p[0],0,x.p[1]],[x.p[0],x.h,x.p[1]],.006,M.pot);const cnt=Math.round(x.h*6);for(let i=0;i<cnt;i++){const a=r()*PI*2,rr=.15+r()*.15;shrub(root,x.p[0]+Math.cos(a)*rr,.2+r()*(x.h-.2),x.p[1]+Math.sin(a)*rr,.07+r()*.09);}}
   });
@@ -1231,12 +1341,12 @@ function panelize(src){
   src.updateMatrixWorld(true);
   const items=[],box=new THREE.Box3();
   src.traverse(o=>{
-    if(!(o.isMesh||o.isLineSegments))return;
+    if(!(o.isMesh||o.isLineSegments)||o.userData.sil)return;
     const fam=panelFam(o);if(!fam)return;
     let lv=null;for(let p=o;p&&p!==src;p=p.parent)if(p.userData.inst){lv=p.userData.inst.level;break;}
     const g=new THREE.Group();o.matrixWorld.decompose(g.position,g.quaternion,g.scale);
     if(o.isMesh){g.add(new THREE.Mesh(o.geometry,pMat(fam,o.material)));
-      if(fam!=='frame'&&!o.material.transparent)g.add(new THREE.LineSegments(pEdges(o.geometry),pMat(fam,o.material,true)));}
+      if(fam!=='frame'&&!o.material.transparent&&!o.userData.noEdge)g.add(new THREE.LineSegments(pEdges(o.geometry),pMat(fam,o.material,true)));}
     else g.add(new THREE.LineSegments(o.geometry,pMat(fam,o.material,true)));
     if(lv===null){g.updateMatrixWorld(true);box.setFromObject(g);lv=Math.max(0,Math.floor((box.getCenter(new THREE.Vector3()).y-.05)/S));}
     items.push({g,fam,level:lv});
@@ -1405,6 +1515,24 @@ async function panelOut(which){
   finally{btns.forEach(b=>b.disabled=false);}
 }
 
+/* ================= DRAWINGS (drawings.js) ================= */
+let DW=null;
+const drawings=()=>DW||(DW=window.PavilionDrawings({THREE,S,CT,CAPS,byN,matKey,pEdges,roundPts,openLoop,gapRing,rectPts}));
+async function drawOut(which){
+  if(!root||!lastRes)return;
+  const D=drawings(),tr=false,st=$('drawNote'),btns=[...document.querySelectorAll('#drawBox button')],a=[root,lastRes,lastSeed,tr];
+  const J={plan:[()=>D.plans(...a)],sec:[()=>D.sections(...a)],sec50:[()=>D.section50(...a)],elev:[()=>D.elevations(...a)],unit:[5,6,7].map(n=>()=>D.unitSheet(n,tr)),row:[()=>D.unitRow(tr)]};
+  const list=which==='all'?Object.values(J).flat():J[which]||[];
+  btns.forEach(b=>b.disabled=true);let n=0,last=null;
+  try{
+    for(const job of list){st.textContent='도면 만드는 중… '+(n+1)+'/'+list.length;await tick();const r=job(),blob=await D.toPNG(r.canvas);r.canvas.width=0;await saveOut(blob,r.name);last=blob;n++;}
+    if(which==='dxf'||which==='all'){await saveOut(new Blob([D.unitDXF()],{type:'application/dxf'}),'unit_sections.dxf');n++;}
+    if(last){const p=$('drawPrev');if(p.href)URL.revokeObjectURL(p.href);p.href=URL.createObjectURL(last);p.firstElementChild.src=p.href;p.hidden=false;}
+    st.textContent=n+'개 파일 저장 완료 · '+(outDir?outDir.name+' 폴더':'다운로드 폴더');
+  }catch(e){console.error(e);st.textContent='도면 출력 중 오류: '+e.message;}
+  finally{pEdgeCache.clear();btns.forEach(b=>b.disabled=false);}
+}
+
 /* ================= THREE SETUP ================= */
 const vp=document.getElementById('vp'),cv=document.getElementById('cv');
 const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
@@ -1487,6 +1615,8 @@ document.getElementById('pMatrix').addEventListener('click',()=>panelOut('matrix
 document.getElementById('pExploded').addEventListener('click',()=>panelOut('exploded'));
 document.getElementById('pFloors').addEventListener('click',()=>panelOut('floors'));
 document.getElementById('pAll').addEventListener('click',()=>panelOut('all'));
+
+[['dPlan','plan'],['dSec','sec'],['dSec50','sec50'],['dElev','elev'],['dUnit','unit'],['dRow','row'],['dDxf','dxf'],['dAll','all']].forEach(([id,k])=>document.getElementById(id).addEventListener('click',()=>drawOut(k)));
 
 /* ================= UI ================= */
 const ui={mode:'discover',draw:9,size:'S',people:'one',floors:0,brace:'graded',joints:true,struct:false,pick:new Set(EL.filter(e=>e.first).map(e=>e.n))};
@@ -1588,9 +1718,26 @@ function themeChanged(){applyColors(scene);run();}
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeChanged);
 new MutationObserver(themeChanged).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 
+/* ================= 대표안: one fixed layout =================
+   A plan is fully described by seed + picked elements + size + floors + bracing + rule weights, so that is all we store. */
+const REP_DEFAULT=/*REP*/{seed:'rep121/1',pick:[1,5,6,7,13,14,21,24,29,35],size:'M',floors:4,brace:'graded'}/*REP*/;
+const getPlan=()=>({seed:seedEl.value,pick:[...ui.pick].sort((a,b)=>a-b),size:ui.size,floors:ui.floors,brace:ui.brace,rv:Object.assign({},rv)});
+function setPlan(p){
+  seedEl.value=p.seed;ui.pick=new Set(p.pick);ui.discovered=0;ui.size=p.size;ui.floors=p.floors;ui.brace=p.brace;
+  RULES.forEach(r=>{const v=p.rv&&p.rv[r.id]!==undefined?p.rv[r.id]:r.v;rv[r.id]=v;$('r-'+r.id).value=v;$('o-'+r.id).textContent=v+(r.pct?'%':'');});
+  setPressed($('sizeSeg'),ui.size);setPressed($('floorSeg'),ui.floors);setPressed($('braceSeg'),ui.brace);syncMini();run();
+}
+const okPlan=p=>p&&typeof p.seed==='string'&&p.seed.length<80&&Array.isArray(p.pick)&&p.pick.every(n=>byN[n])&&SIZES[p.size]&&Number.isInteger(p.floors)&&p.floors>=0&&p.floors<=8&&['graded','uniform','off'].includes(p.brace)&&(!p.rv||Object.values(p.rv).every(v=>Number.isFinite(v)&&v>=0&&v<=100));
+const readPlan=t=>{try{const p=JSON.parse(t);return okPlan(p)?p:null;}catch(e){return null;}};
+const savedPlan=()=>{try{return readPlan(localStorage.getItem('pavilion-rep')||'');}catch(e){return null;}};
+const hashPlan=()=>{const m=location.hash.match(/^#plan=(.+)$/);if(!m)return null;try{return readPlan(decodeURIComponent(m[1]));}catch(e){return null;}};
+const repNote=t=>{const p=savedPlan()||REP_DEFAULT;$('repNote').textContent=(t?t+' ':'')+'지금 대표안: '+p.seed+' · '+(p.floors||'자동')+(p.floors?'층':'')+(savedPlan()?' (이 브라우저에 저장됨)':' (기본값)');};
+$('repLoad').onclick=()=>{setPlan(savedPlan()||REP_DEFAULT);repNote();};
+$('repSave').onclick=()=>{try{localStorage.setItem('pavilion-rep',JSON.stringify(getPlan()));repNote('저장했어요.');}catch(e){repNote('이 브라우저에는 저장할 수 없어요. 링크 복사를 써 주세요.');}};
+$('repLink').onclick=async()=>{const u=location.href.split('#')[0]+'#plan='+encodeURIComponent(JSON.stringify(getPlan()));try{await navigator.clipboard.writeText(u);repNote('지금 안이 열리는 링크를 복사했어요.');}catch(e){location.hash=u.split('#')[1];repNote('주소창의 링크를 복사해 주세요.');}};
+
 applyColors(scene);resize();
-seedEl.value='group2/1';
-run();
+setPlan(hashPlan()||savedPlan()||REP_DEFAULT);repNote();
 let lastT=performance.now();
 (function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,((now||performance.now())-lastT)/1000);lastT=now||performance.now();updatePeople(dt);ctl.update();R.render(scene,cam);})();
 })();
