@@ -47,12 +47,15 @@ function dxfRec(){
       else R.forEach((r,i)=>r.free.forEach(([x,y])=>raw([add(S[i][0],mul(r.d,x)),add(S[i][0],mul(r.d,y))],false,l)));
       S.forEach(s=>acc.push(s));});
     buf=[];};
-  const raw=(pts,closed,l)=>{e.push('0','POLYLINE','8',l,'66','1','10','0','20','0','30','0','70',closed?'1':'0');pts.forEach(p=>e.push('0','VERTEX','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0'));e.push('0','SEQEND','8',l);};
+  const bb=[1e9,1e9,-1e9,-1e9];
+  const raw=(pts,closed,l)=>{pts.forEach(p=>{const x=p[0]+ox,y=p[1]+oy;bb[0]=Math.min(bb[0],x);bb[1]=Math.min(bb[1],y);bb[2]=Math.max(bb[2],x);bb[3]=Math.max(bb[3],y);});e.push('0','POLYLINE','8',l,'66','1','10','0','20','0','30','0','70',closed?'1':'0');pts.forEach(p=>e.push('0','VERTEX','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0'));e.push('0','SEQEND','8',l);};
   return{at(x,y){flush();ox=x;oy=y;},mask(pts){buf.push({pts,mask:true});},poly(pts,closed,l){RANK.includes(l)?buf.push({pts,closed,l}):raw(pts,closed,l);},
     line(a,b,l){e.push('0','LINE','8',l,'10',X(a[0]),'20',Y(a[1]),'30','0','11',X(b[0]),'21',Y(b[1]),'31','0');},
     circle(c,r,l){e.push('0','CIRCLE','8',l,'10',X(c[0]),'20',Y(c[1]),'30','0','40',f(r));},
     text(p,h,s,l,al,rot){const j=al==='center'?1:al==='right'?2:0;e.push('0','TEXT','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0','40',f(h),'1',uni(s),'50',f(rot||0),'7','KOR');if(j)e.push('72',''+j,'11',X(p[0]),'21',Y(p[1]),'31','0');},
-    toString(){flush();const L=Object.keys(LAYERS);return['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','0','ENDSEC','0','SECTION','2','TABLES',
+    toString(){flush();const L=Object.keys(LAYERS);return['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009',...(bb[0]<bb[2]?['9','$EXTMIN','10',f(bb[0]),'20',f(bb[1]),'30','0','9','$EXTMAX','10',f(bb[2]),'20',f(bb[3]),'30','0']:[]),'0','ENDSEC','0','SECTION','2','TABLES',
+      /* opening view: the whole drawing, not an empty corner */
+      ...(bb[0]<bb[2]?['0','TABLE','2','VPORT','70','1','0','VPORT','2','*ACTIVE','70','0','10','0','20','0','11','1','21','1','12',f((bb[0]+bb[2])/2),'22',f((bb[1]+bb[3])/2),'13','0','23','0','14','10','24','10','15','10','25','10','16','0','26','0','36','1','17','0','27','0','37','0','40',f(Math.max(bb[3]-bb[1],(bb[2]-bb[0])/1.9)*1.05),'41','1.9','42','50','43','0','44','0','50','0','51','0','71','0','72','100','73','1','74','1','75','0','76','0','77','0','78','0','0','ENDTAB']:[]),
       '0','TABLE','2','LTYPE','70','1','0','LTYPE','2','CONTINUOUS','70','0','3','Solid line','72','65','73','0','40','0','0','ENDTAB',
       '0','TABLE','2','LAYER','70',''+L.length,...L.flatMap(k=>['0','LAYER','2',k,'70','0','62',''+LAYERS[k][0],'6','CONTINUOUS']),'0','ENDTAB',
       '0','TABLE','2','STYLE','70','1','0','STYLE','2','KOR','70','0','40','0','41','1','50','0','71','0','42','2.5','3','malgun.ttf','4','','0','ENDTAB',
