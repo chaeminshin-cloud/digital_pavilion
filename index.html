@@ -203,6 +203,8 @@ summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--muted);letter-
         <button class="btn2" id="dRow">유닛 비교 1:50</button>
         <button class="btn2" id="dCad">유닛별 CAD 8종 (.dxf)</button>
         <button class="btn2" id="dSku">유닛별 SketchUp 8종 (.dae)</button>
+        <button class="btn2" id="dCad1">CAD 8종을 한 파일로</button>
+        <button class="btn2" id="dSku1">SketchUp 8종을 한 파일로</button>
         <button class="btn2" id="dPan">패널 2·3 (A1)</button>
       </div>
       <button class="btn" id="dAll">도면 모두 출력</button>
@@ -921,7 +923,7 @@ function exportDAE(){
 /* SketchUp only keeps hierarchy it recognises from its own Collada files: every group is a definition in
    <library_nodes>, placed with <instance_node>. Rewrite three.js's plain nested <node>s into that form,
    so each module, each part and each member arrives in SketchUp as its own component. */
-function toSketchUpDAE(xml){
+function toSketchUpDAE(xml,open){
   const doc=new DOMParser().parseFromString(xml,'application/xml'),NS=doc.documentElement.namespaceURI;
   const el=(tag,attrs)=>{const e=doc.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;};
   const kids=(e,tag)=>[...e.children].filter(c=>c.localName===tag);
@@ -939,10 +941,12 @@ function toSketchUpDAE(xml){
     inst.appendChild(el('instance_node',{url:'#'+def.getAttribute('id')}));
     return inst;
   };
+  /* open: drop the outer group so its children become separate components at the top level */
+  if(open)kids(vs,'node').forEach(top=>{kids(top,'node').forEach(c=>vs.insertBefore(c,top));top.remove();});
   kids(vs,'node').forEach(top=>{const w=wrap(top);vs.replaceChild(w,top);});
   return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(doc.documentElement);
 }
-function exportDAEInner(src,label){
+function exportDAEInner(src,label,open){
   const clone=(src||root).clone(true),cache=new Map(),drop=[];
   clone.updateMatrixWorld(true);
   const insts=[];clone.traverse(o=>{if(o.userData&&o.userData.inst)insts.push(o);});
@@ -965,7 +969,7 @@ function exportDAEInner(src,label){
   clone.name=label||'파빌리온_'+lastSeed.replace(/[^0-9a-z]/gi,'_');
   clone.traverse(o=>{if(o.isMesh&&!o.name)o.name=(o.parent&&o.parent.name&&!o.parent.userData.inst?o.parent.name:(PART_NAME[matKey(o.material)]||o.material.name||'부재'));});
   const res=new THREE.ColladaExporter().parse(clone,undefined,{author:'Group 2 Pavilion'});
-  return toSketchUpDAE(res.data.replace('<up_axis>Y_UP</up_axis>','<unit name="meter" meter="1"/><up_axis>Y_UP</up_axis>'));
+  return toSketchUpDAE(res.data.replace('<up_axis>Y_UP</up_axis>','<unit name="meter" meter="1"/><up_axis>Y_UP</up_axis>'),open);
 }
 function daeString(){
   const wasStruct=ui.struct; if(wasStruct){ui.struct=false;applyStruct();}
@@ -1617,6 +1621,8 @@ function panelFacts(){const r=lastRes,c={};r.cells.forEach(x=>{const o=x.occ;if(
     ['대표안 '+lastSeed,['최고 '+r.topH+'층 · 칸 '+r.cells.length+'개 · 가새 '+r.braces.length+'개',...Object.keys(c).map(n=>byN[n].name+' '+c[n]+'개')]]];}
 const UNITS=[5,6,7,8,9,10,11,12];
 function unitDAE(n){const u=buildUnit(n);return exportDAEInner(u.g,u.g.name);}
+/* the eight units side by side in one model, 2 m apart, all standing on the same line */
+function unitDAEAll(){const all=new THREE.Group();let x=0;UNITS.forEach(n=>{const u=buildUnit(n),b=new THREE.Box3().setFromObject(u.g);u.g.position.set(x-b.min.x,0,1.5-u.zc);x+=b.max.x-b.min.x+2;all.add(u.g);});return exportDAEInner(all,'캡슐 8종',true);}
 async function drawOut(which){
   if(!root||!lastRes)return;
   const D=drawings(),tr=false,st=$('drawNote'),btns=[...document.querySelectorAll('#drawBox button')],a=[root,lastRes,lastSeed,tr];
@@ -1627,6 +1633,8 @@ async function drawOut(which){
     for(const job of list){st.textContent='도면 만드는 중… '+(n+1)+'/'+list.length;await tick();const r=job(),blob=await D.toPNG(r.canvas);r.canvas.width=0;await saveOut(blob,r.name);last=blob;n++;}
     if(which==='cad'||which==='all')for(const k of UNITS){st.textContent='유닛 CAD 만드는 중… '+k+' '+byN[k].name;await tick();const r=D.unitCAD(k),blob=await D.toPNG(r.canvas);await saveOut(new Blob([r.dxf],{type:'application/dxf'}),r.dxfName);await saveOut(blob,r.name);last=blob;n+=2;}
     if(which==='sku'||which==='all')for(const k of UNITS){st.textContent='유닛 SketchUp 모델 만드는 중… '+k+' '+byN[k].name;await tick();await saveOut(new Blob([unitDAE(k)],{type:'model/vnd.collada+xml'}),'unit_'+String(k).padStart(2,'0')+'.dae');n++;}
+    if(which==='cad1'){st.textContent='유닛 CAD 8종을 한 파일로 모으는 중…';await tick();await saveOut(new Blob([D.unitCADAll()],{type:'application/dxf'}),'units_all.dxf');n++;}
+    if(which==='sku1'){st.textContent='유닛 모델 8종을 한 파일로 모으는 중…';await tick();await saveOut(new Blob([unitDAEAll()],{type:'model/vnd.collada+xml'}),'units_all.dae');n++;}
     if(which==='panel'||which==='all'){st.textContent='패널 2 만드는 중…';await tick();
       const pages=[],out=async r=>{const b=await D.toPNG(r.canvas);await saveOut(b,r.name);last=b;n++;pages.push({jpg:await D.toJPG(r.canvas),pw:r.canvas.width,ph:r.canvas.height,w:D.PW,h:D.PH});r.canvas.width=0;};
       await out(D.panel2(root,lastRes,lastSeed,panelMatrix(false,1.35),panelFacts()));
@@ -1723,7 +1731,7 @@ document.getElementById('pExploded').addEventListener('click',()=>panelOut('expl
 document.getElementById('pFloors').addEventListener('click',()=>panelOut('floors'));
 document.getElementById('pAll').addEventListener('click',()=>panelOut('all'));
 
-[['dPlan','plan'],['dSec','sec'],['dSec50','sec50'],['dElev','elev'],['dUnit','unit'],['dRow','row'],['dCad','cad'],['dSku','sku'],['dPan','panel'],['dAll','all']].forEach(([id,k])=>document.getElementById(id).addEventListener('click',()=>drawOut(k)));
+[['dPlan','plan'],['dSec','sec'],['dSec50','sec50'],['dElev','elev'],['dUnit','unit'],['dRow','row'],['dCad','cad'],['dSku','sku'],['dCad1','cad1'],['dSku1','sku1'],['dPan','panel'],['dAll','all']].forEach(([id,k])=>document.getElementById(id).addEventListener('click',()=>drawOut(k)));
 
 /* ================= UI ================= */
 const ui={mode:'discover',draw:9,size:'S',people:'one',floors:0,brace:'graded',joints:true,struct:false,pick:new Set(EL.filter(e=>e.first).map(e=>e.n))};

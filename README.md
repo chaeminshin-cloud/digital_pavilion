@@ -78,6 +78,7 @@
   - 레이어: CUT(절단) LAYER(벽 구성) HATCH(단열) BEYOND(보이는 선) FURN(가구) DOOR(문·창) JOINT(부착부) FRAME(틀) DIM(치수) TEXT(글자) SHEET(도면틀)
 - `unit_05.dae` ~ `unit_12.dae` 유닛별 SketchUp 모델: 외장 패널·단열·합판이 벽 층별로, 문·창·가구·부착부·틀이 각각 구성요소
   - `.skp`로 한 번에 바꾸기: SketchUp 새 파일 › Ruby 콘솔에서 `load "경로/sketchup/unit_to_skp.rb"` (태그 U1~U8 정리까지)
+- `units_all.dxf` · `units_all.dae` 유닛 8종을 한 파일에 모은 CAD·SketchUp 모델 (버튼: 한 파일로)
 - `panel_2_A1.png` · `panel_3_A1.png` · `panel_2_3_A1.pdf` 패널 2(변주 매트릭스·평면·단면), 패널 3(렌더 자리·분해·층별·유닛 상세). ⑤에서 고른 폴더에 `render_iso.png`가 있으면 렌더 자리에 자동으로 들어감
 - PNG는 300dpi 정보가 들어 있어 LayOut·InDesign에 100%로 넣으면 축척이 맞음
 

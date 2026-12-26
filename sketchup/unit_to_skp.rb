@@ -1,5 +1,5 @@
 # encoding: UTF-8
-# 유닛 .dae 8개를 한 번에 .skp로 바꾸는 스크립트
+# 유닛 .dae(8개 또는 한 파일로 모은 units_all.dae)를 한 번에 .skp로 바꾸는 스크립트
 #
 # 쓰는 법: SketchUp에서 새 파일을 열고, 창 › Ruby 콘솔에 아래 한 줄을 붙여넣기
 #   load "경로/unit_to_skp.rb"
@@ -55,8 +55,8 @@ module PavilionUnits
     end
     dir = UI.select_directory(title: 'unit_05.dae ~ unit_12.dae가 있는 폴더')
     return unless dir
-    files = Dir.children(dir).select { |f| f =~ /\Aunit_\d\d\.dae\z/ }.sort
-    return UI.messagebox('이 폴더에 unit_05.dae 같은 파일이 없어요.') if files.empty?
+    files = Dir.children(dir).select { |f| f =~ /\A(unit_\d\d|units_all)\.dae\z/ }.sort
+    return UI.messagebox('이 폴더에 unit_05.dae나 units_all.dae 같은 파일이 없어요.') if files.empty?
 
     done = []
     files.each do |f|

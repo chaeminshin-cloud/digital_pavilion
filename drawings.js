@@ -23,11 +23,12 @@ function sheetTitle(sh,t,subt,scale){text(sh,12,12,t,{h:5.2,b:1});text(sh,12,18.
 /* DXF recorder: real size in mm, y up. Written as R12 so AutoCAD, SketchUp and Rhino all open it. */
 const LAYERS={CUT:[7,'절단'],LAYER:[8,'벽 구성'],BEYOND:[8,'보이는 선'],HATCH:[9,'단열'],FURN:[30,'가구'],FRAME:[8,'틀'],JOINT:[4,'부착부'],DOOR:[5,'문·창'],SHEET:[9,'도면틀'],DIM:[1,'치수'],TEXT:[3,'글자']};
 function dxfRec(){
+  let ox=0,oy=0;const X=v=>f(v+ox),Y=v=>f(v+oy); /* at(x,y) moves the origin, so several sheets can share one file */
   const e=[],f=v=>(+v.toFixed(3)).toString(),uni=s=>[...s].map(ch=>{const k=ch.codePointAt(0);return k<127?ch:'\\U+'+k.toString(16).toUpperCase().padStart(4,'0');}).join('');
-  return{poly(pts,closed,l){e.push('0','POLYLINE','8',l,'66','1','10','0','20','0','30','0','70',closed?'1':'0');pts.forEach(p=>e.push('0','VERTEX','8',l,'10',f(p[0]),'20',f(p[1]),'30','0'));e.push('0','SEQEND','8',l);},
-    line(a,b,l){e.push('0','LINE','8',l,'10',f(a[0]),'20',f(a[1]),'30','0','11',f(b[0]),'21',f(b[1]),'31','0');},
-    circle(c,r,l){e.push('0','CIRCLE','8',l,'10',f(c[0]),'20',f(c[1]),'30','0','40',f(r));},
-    text(p,h,s,l,al,rot){const j=al==='center'?1:al==='right'?2:0;e.push('0','TEXT','8',l,'10',f(p[0]),'20',f(p[1]),'30','0','40',f(h),'1',uni(s),'50',f(rot||0),'7','KOR');if(j)e.push('72',''+j,'11',f(p[0]),'21',f(p[1]),'31','0');},
+  return{at(x,y){ox=x;oy=y;},poly(pts,closed,l){e.push('0','POLYLINE','8',l,'66','1','10','0','20','0','30','0','70',closed?'1':'0');pts.forEach(p=>e.push('0','VERTEX','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0'));e.push('0','SEQEND','8',l);},
+    line(a,b,l){e.push('0','LINE','8',l,'10',X(a[0]),'20',Y(a[1]),'30','0','11',X(b[0]),'21',Y(b[1]),'31','0');},
+    circle(c,r,l){e.push('0','CIRCLE','8',l,'10',X(c[0]),'20',Y(c[1]),'30','0','40',f(r));},
+    text(p,h,s,l,al,rot){const j=al==='center'?1:al==='right'?2:0;e.push('0','TEXT','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0','40',f(h),'1',uni(s),'50',f(rot||0),'7','KOR');if(j)e.push('72',''+j,'11',X(p[0]),'21',Y(p[1]),'31','0');},
     toString(){const L=Object.keys(LAYERS);return['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','0','ENDSEC','0','SECTION','2','TABLES',
       '0','TABLE','2','LTYPE','70','1','0','LTYPE','2','CONTINUOUS','70','0','3','Solid line','72','65','73','0','40','0','0','ENDTAB',
       '0','TABLE','2','LAYER','70',''+L.length,...L.flatMap(k=>['0','LAYER','2',k,'70','0','62',''+LAYERS[k][0],'6','CONTINUOUS']),'0','ENDTAB',
@@ -426,9 +427,11 @@ function vecView(f,items,vw,cut){
     if(c.key==='insul')c.loops.forEach(L=>{const p=tidy(L);f.path(p,{close:1,fill:F,w:.08,l});});else c.loops.forEach(L=>{const p=tidy(L);f.path(p,{close:1,fill:F,w:c.key==='skin'?.3:.1,l});});});
 }
 /* one unit, five views, on an A3 sheet (1:40, 1:50 or 1:60, whichever fits) — the DXF holds the same sheet at real size in mm */
-function unitCAD(n){
+/* all eight unit sheets in one drawing, 4 × 2, unit 5 top left. Every sheet stays at real size. */
+function unitCADAll(){const rec=dxfRec();[5,6,7,8,9,10,11,12].forEach((n,i)=>{rec.at(i%4*27000,-Math.floor(i/4)*19500);unitCAD(n,rec).canvas.width=0;});return rec.toString();}
+function unitCAD(n,into){
   const U=UNIT[n],C=CAPS[n],unit=ctx.buildUnit(n),all=collect(unit.g),name=String(n).padStart(2,'0'),up=n===12?S:0;
-  const body=all.filter(i=>!/^앞 칸/.test(i.bin)),zc=unit.zc,rec=dxfRec(),sh=sheet(420,297),Y=V(0,1,0);
+  const body=all.filter(i=>!/^앞 칸/.test(i.bin)),zc=unit.zc,rec=into||dxfRec(),sh=sheet(420,297),Y=V(0,1,0);
   const cutY=n===6?C.yb2+CT+.5:n===11?C.yb+CT+.7:n===12?S+C.yb+CT+.9:C.yb+CT+1.2,mk=(o,d,u)=>mkView(o,d,u,200);
   const vP=mk(V(0,cutY+.0037,0),V(0,-1,0),V(0,0,-1)),vF=mk(V(50,0,zc),V(-1,0,0),Y),vB=mk(V(-50,0,zc),V(1,0,0),Y),vS=mk(V(0,0,50),V(0,0,-1),Y);
   const eP=extents(all,vP),eF=extents(body,vF),eB=extents(body,vB),eS=extents(all,vS),eC={u0:Math.min(-.085,U.u0),u1:n===7?3.085:U.cell+(n===12?.085:.9),v0:n===12?-1:-.085,v1:n===12?C.yb+C.h:S+.085};
@@ -465,7 +468,7 @@ function unitCAD(n){
   rec.poly([[5,5],[415,5],[415,292],[5,292]].map(p=>[p[0]*K,-p[1]*K]),true,'SHEET');sh.x.strokeStyle=LIGHT;sh.x.lineWidth=.2;sh.x.strokeRect(5,5,410,287);
   scaleBar(sh,408-3*1000/K,281,K);
   unit.g.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();});
-  return{canvas:sh.c,name:'unit_'+name+'_cad.png',dxf:rec.toString(),dxfName:'unit_'+name+'.dxf',scale:K};
+  return{canvas:sh.c,name:'unit_'+name+'_cad.png',dxf:into?'':rec.toString(),dxfName:'unit_'+name+'.dxf',scale:K};
 }
 function eBody(items,vw){return extents(items.filter(i=>i.key==='skin'),vw);}
 function unitDimsCAD(f,n){const U=UNIT[n],C=CAPS[n],h=C.h,yb=C.yb,x0=n===7?-1.2:-.085,V=n===6?[0,yb,yb+h,C.yb2,C.yb2+h,S]:n===12?[0,yb,yb+h]:[0,yb,yb+h,S];
@@ -521,5 +524,5 @@ const CRC=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=
 async function toPNG(canvas){const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));if(!blob)throw new Error('그림이 너무 커서 저장하지 못했어요');
   const ch=new Uint8Array(21),dv=new DataView(ch.buffer),ppm=Math.round(DPI/.0254);dv.setUint32(0,9);ch.set([112,72,89,115],4);dv.setUint32(8,ppm);dv.setUint32(12,ppm);ch[16]=1;dv.setUint32(17,CRC(ch.subarray(4,17)));
   return new Blob([blob.slice(0,33),ch,blob.slice(33)],{type:'image/png'});}
-return{plans,sections,section50,elevations,unitSheet,unitRow,unitCAD,panel2,panel3,toPDF,toJPG,PW,PH,toPNG,slice,collect,sectionPlanes};
+return{plans,sections,section50,elevations,unitSheet,unitRow,unitCAD,unitCADAll,panel2,panel3,toPDF,toJPG,PW,PH,toPNG,slice,collect,sectionPlanes};
 };
