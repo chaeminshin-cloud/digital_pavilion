@@ -25,11 +25,25 @@ const LAYERS={CUT:[7,'절단'],LAYER:[8,'벽 구성'],BEYOND:[8,'보이는 선']
 function dxfRec(){
   let ox=0,oy=0;const X=v=>f(v+ox),Y=v=>f(v+oy); /* at(x,y) moves the origin, so several sheets can share one file */
   const e=[],f=v=>(+v.toFixed(3)).toString(),uni=s=>[...s].map(ch=>{const k=ch.codePointAt(0);return k<127?ch:'\\U+'+k.toString(16).toUpperCase().padStart(4,'0');}).join('');
-  return{at(x,y){ox=x;oy=y;},poly(pts,closed,l){e.push('0','POLYLINE','8',l,'66','1','10','0','20','0','30','0','70',closed?'1':'0');pts.forEach(p=>e.push('0','VERTEX','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0'));e.push('0','SEQEND','8',l);},
+  /* line work waits in buf; flush() drops every stretch that already lies under a more important line, so nothing is drawn twice */
+  const RANK=['CUT','FRAME','DOOR','LAYER','JOINT','BEYOND','FURN'];let buf=[];
+  const flush=()=>{const acc=[],TOL=2.5,cover=(a,b,l)=>{const L=len(sub(b,a)),d=mul(sub(b,a),1/L);let free=[[0,L]];
+      for(const s of acc){const T=l==='JOINT'&&s[2]==='FRAME'?12:TOL,u=sub(s[0],a),w=sub(s[1],a),h=u[0]*d[1]-u[1]*d[0],g=w[0]*d[1]-w[1]*d[0];if(Math.abs(h)>T||Math.abs(g)>T||Math.abs(h-g)>TOL)continue; /* a clamp 10 mm outside its column reads as the column line */ const p=dot2(u,d),q=dot2(w,d),lo=Math.min(p,q)-1,hi=Math.max(p,q)+1;if(hi-lo<6)continue;
+        free=free.flatMap(([x,y])=>hi<=x||lo>=y?[[x,y]]:[[x,lo],[hi,y]].filter(([m,n])=>n-m>(l==='JOINT'?14:4)));}
+      return{L,d,free};};
+    buf.filter(q=>q.pts.length>2||len(sub(q.pts[0],q.pts[1]))>8).map((q,i)=>Object.assign(q,{i,r:RANK.indexOf(q.l)*2+(q.closed?0:1)})).sort((a,b)=>a.r-b.r||a.i-b.i).forEach(({pts,closed,l})=>{
+      const S=[];pts.forEach((p,i)=>{const n=i+1<pts.length?pts[i+1]:closed?pts[0]:null;if(n&&len(sub(n,p))>.5)S.push([p,n,l]);});
+      const R=S.map(([a,b])=>cover(a,b,l)),whole=R.every(r=>r.free.length===1&&r.free[0][0]===0&&r.free[0][1]===r.L);
+      if(whole||(l==='CUT'&&closed&&R.some(r=>r.free.length)))raw(pts,closed,l);
+      else R.forEach((r,i)=>r.free.forEach(([x,y])=>raw([add(S[i][0],mul(r.d,x)),add(S[i][0],mul(r.d,y))],false,l)));
+      S.forEach(s=>acc.push(s));});
+    buf=[];};
+  const raw=(pts,closed,l)=>{e.push('0','POLYLINE','8',l,'66','1','10','0','20','0','30','0','70',closed?'1':'0');pts.forEach(p=>e.push('0','VERTEX','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0'));e.push('0','SEQEND','8',l);};
+  return{at(x,y){flush();ox=x;oy=y;},poly(pts,closed,l){RANK.includes(l)?buf.push({pts,closed,l}):raw(pts,closed,l);},
     line(a,b,l){e.push('0','LINE','8',l,'10',X(a[0]),'20',Y(a[1]),'30','0','11',X(b[0]),'21',Y(b[1]),'31','0');},
     circle(c,r,l){e.push('0','CIRCLE','8',l,'10',X(c[0]),'20',Y(c[1]),'30','0','40',f(r));},
     text(p,h,s,l,al,rot){const j=al==='center'?1:al==='right'?2:0;e.push('0','TEXT','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0','40',f(h),'1',uni(s),'50',f(rot||0),'7','KOR');if(j)e.push('72',''+j,'11',X(p[0]),'21',Y(p[1]),'31','0');},
-    toString(){const L=Object.keys(LAYERS);return['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','0','ENDSEC','0','SECTION','2','TABLES',
+    toString(){flush();const L=Object.keys(LAYERS);return['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','0','ENDSEC','0','SECTION','2','TABLES',
       '0','TABLE','2','LTYPE','70','1','0','LTYPE','2','CONTINUOUS','70','0','3','Solid line','72','65','73','0','40','0','0','ENDTAB',
       '0','TABLE','2','LAYER','70',''+L.length,...L.flatMap(k=>['0','LAYER','2',k,'70','0','62',''+LAYERS[k][0],'6','CONTINUOUS']),'0','ENDTAB',
       '0','TABLE','2','STYLE','70','1','0','STYLE','2','KOR','70','0','40','0','41','1','50','0','71','0','42','2.5','3','malgun.ttf','4','','0','ENDTAB',
@@ -420,10 +434,19 @@ function hiddenLine(items,vw){
 }
 /* drop points that sit on a straight run */
 const tidy=L=>{const P=L.slice();if(P.length>2&&len(sub(P[0],P[P.length-1]))<1e-5)P.pop();return P.filter((p,i)=>{const a=P[(i-1+P.length)%P.length],b=P[(i+1)%P.length];const u=sub(p,a),w=sub(b,p);return Math.abs(u[0]*w[1]-u[1]*w[0])>1e-7||dot2(u,w)<0;});};
+/* parts of a line outside the cut faces: whatever is below a cut wall or column stays hidden */
+function outsideCut(a,b,cuts){
+  const d=sub(b,a),L=len(d);if(L<1e-6)return[];const ts=[0,1];
+  cuts.forEach(c=>{if(c.closed)c.loops.forEach(P=>P.forEach((p,i)=>{const q=P[(i+1)%P.length],e=sub(q,p),D=d[0]*e[1]-d[1]*e[0];if(Math.abs(D)<1e-9)return;const w=sub(p,a),t=(w[0]*e[1]-w[1]*e[0])/D,s=(w[0]*d[1]-w[1]*d[0])/D;if(t>0&&t<1&&s>=-1e-6&&s<=1+1e-6)ts.push(t);}));});
+  ts.sort((p,q)=>p-q);
+  const inside=p=>cuts.some(c=>{if(!c.closed)return false;let o=false;for(const P of c.loops)for(let i=0,j=P.length-1;i<P.length;j=i++){const m=P[i],n=P[j];if((m[1]>p[1])!==(n[1]>p[1])&&p[0]<(n[0]-m[0])*(p[1]-m[1])/(n[1]-m[1])+m[0])o=!o;}return o;});
+  const out=[];for(let i=1;i<ts.length;i++){if((ts[i]-ts[i-1])*L<1e-4)continue;const t=(ts[i]+ts[i-1])/2;if(inside(add(a,mul(d,t))))continue;const z=out[out.length-1];if(z&&ts[i-1]-z[1]<1e-6)z[1]=ts[i];else out.push([ts[i-1],ts[i]]);}
+  return out.filter(z=>(z[1]-z[0])*L>4e-3).map(z=>[add(a,mul(d,z[0])),add(a,mul(d,z[1]))]);
+}
 function vecView(f,items,vw,cut){
-  const COL={FURN:'#6f6a5e',FRAME:'#7b8287',JOINT:'#5d8a90'};
-  hiddenLine(items,vw).forEach(([a,b,l])=>f.line(a,b,{w:COL[l]?.2:.3,col:COL[l]||'#2b3034',l}));
-  if(cut)slice(items,vw).sort((a,b)=>(a.key==='furn'?0:1)-(b.key==='furn'?0:1)).forEach(c=>{const F={skin:'#1b1f22',insul:'#f7f1e1',ply:'#cfa878',frame:INK,furn:'#f3ead6',win:'#8fb8c9',winF:'#fff',door:'#cfd6e2'}[c.key]||'#dfe9ea',l={skin:'CUT',insul:'LAYER',ply:'LAYER',frame:'FRAME',furn:'FURN',win:'DOOR',winF:'DOOR',door:'DOOR'}[c.key]||'JOINT';
+  const COL={FURN:'#6f6a5e',FRAME:'#7b8287',JOINT:'#5d8a90'},cuts=cut?slice(items,vw):[];
+  hiddenLine(items,vw).forEach(([a,b,l])=>(cut?outsideCut(a,b,cuts):[[a,b]]).forEach(([p,q])=>f.line(p,q,{w:COL[l]?.2:.3,col:COL[l]||'#2b3034',l})));
+  if(cut)cuts.sort((a,b)=>(a.key==='furn'?0:1)-(b.key==='furn'?0:1)).forEach(c=>{const F={skin:'#1b1f22',insul:'#f7f1e1',ply:'#cfa878',frame:INK,furn:'#f3ead6',win:'#8fb8c9',winF:'#fff',door:'#cfd6e2'}[c.key]||'#dfe9ea',l={skin:'CUT',insul:'LAYER',ply:'LAYER',frame:'FRAME',furn:'FURN',win:'DOOR',winF:'DOOR',door:'DOOR'}[c.key]||'JOINT';
     if(c.key==='insul')c.loops.forEach(L=>{const p=tidy(L);f.path(p,{close:1,fill:F,w:.08,l});});else c.loops.forEach(L=>{const p=tidy(L);f.path(p,{close:1,fill:F,w:c.key==='skin'?.3:.1,l});});});
 }
 /* one unit, five views, on an A3 sheet (1:40, 1:50 or 1:60, whichever fits) — the DXF holds the same sheet at real size in mm */

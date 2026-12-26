@@ -998,7 +998,9 @@ let root;
 function sh(m){m.castShadow=!m.material.transparent;m.receiveShadow=true;return m;}
 function B(g,w,h,d,x,y,z,mat,rz,ry){const m=new THREE.Mesh(UNIT,mat);m.scale.set(w,h,d);m.position.set(x,y,z);if(rz)m.rotation.z=rz;if(ry)m.rotation.y=ry;g.add(sh(m));return m;}
 function bar(g,p,q,t,mat){const a=new THREE.Vector3(...p),b=new THREE.Vector3(...q),d=b.clone().sub(a),L=d.length();if(L<1e-4)return;
-  const m=new THREE.Mesh(UNIT,mat||M.frame);m.scale.set(t,L+t,t);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(UPV,d.normalize());g.add(sh(m));}
+  const m=new THREE.Mesh(UNIT,mat||M.frame);m.scale.set(t,L+t,t);m.position.copy(a).add(b).multiplyScalar(.5);d.normalize();
+  const sd=Math.abs(d.y)>.9999?new THREE.Vector3(1,0,0):new THREE.Vector3(d.z,0,-d.x).normalize(); /* one face always level, so a diagonal member shows two clean edges from above */
+  m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sd,d,new THREE.Vector3().crossVectors(sd,d)));g.add(sh(m));}
 function polySlab(g,pts,y0,t,mat){const s=new THREE.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],-p[1]):s.moveTo(p[0],-p[1]));
   const geo=new THREE.ExtrudeGeometry(s,{depth:t,bevelEnabled:false});geo.rotateX(-PI/2);geo.translate(0,y0,0);g.add(sh(new THREE.Mesh(geo,mat)));}
 function outline(g,geo,pos){const l=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),M.capLine);if(pos)l.position.copy(pos);g.add(l);}
@@ -1134,8 +1136,8 @@ function capMount(g,m){
 function prismMount(pts,frame,y0,yb,h){
   if(!ui.joints) return;
   pts.forEach((p,i)=>{const f=frame[i];if(dist(p,f)>2.2)return;
-    bar(root,[p[0],yb-.05,p[1]],[f[0],y0+.05,f[1]],.08,M.joint);
-    bar(root,[p[0],yb+h-.1,p[1]],[f[0],y0+S-.05,f[1]],.04,M.joint);
+    bar(root,[p[0],yb-.05,p[1]],[f[0],y0+.115,f[1]],.08,M.joint);
+    bar(root,[p[0],yb+h-.1,p[1]],[f[0],y0+S-.095,f[1]],.04,M.joint);
     B(root,.12,.12,.12,p[0],yb-.05,p[1],M.joint);B(root,.12,.12,.12,p[0],yb+h-.1,p[1],M.joint);});
 }
 function renderBrace(res,b){
@@ -1368,8 +1370,16 @@ function buildUnit(n){
       if(!i&&n!==11){const dc=cells[o.door.id],k=o.door.k,m=mul(add(dc.poly[k],dc.poly[(k+1)%dc.poly.length]),.5),v=sub(m,d.p),q=n===7?.3:v[0]*d.n[0]+v[1]*d.n[1]-.05;if(q>.05&&q<.9)d.sill=q;}
       renderDoor(d);});}
     const fr=new THREE.Group(),co=new THREE.Group(),be=new THREE.Group(),seen=new Set();fr.name='틀_참고';co.name='기둥';be.name='보';fr.add(co,be);
-    const seg=(a,b)=>{const k=[a,b].map(v=>v.map(x=>Math.round(x*100)).join()).sort().join('|');if(seen.has(k))return;seen.add(k);bar(a[1]===b[1]?be:co,a,b,.15);};
-    (hull?[hull]:cells.map(c=>c.poly)).forEach(P=>P.forEach((p,i)=>{const q=P[(i+1)%P.length];[0,S].forEach(y=>seg([p[0],y,p[1]],[q[0],y,q[1]]));seg([p[0],0,p[1]],[p[0],S,p[1]]);}));
+    /* beams of one level are a single mitred ring and columns stand between the rings, so members meet face to face and leave no crossing edges in drawings */
+    const off=(P,d)=>{const c=cen(P),L=P.map((p,i)=>{const q=P[(i+1)%P.length];let m=nrm([q[1]-p[1],p[0]-q[0]]);if((p[0]-c[0])*m[0]+(p[1]-c[1])*m[1]<0)m=mul(m,-1);return{m,o:p[0]*m[0]+p[1]*m[1]+d};});
+      return P.map((p,i)=>{const A=L[(i-1+P.length)%P.length],C=L[i],D=A.m[0]*C.m[1]-A.m[1]*C.m[0];return[(A.o*C.m[1]-C.o*A.m[1])/D,(A.m[0]*C.o-C.m[0]*A.o)/D];});};
+    const path=(sh0,P)=>P.forEach((p,i)=>i?sh0.lineTo(p[0],-p[1]):sh0.moveTo(p[0],-p[1])),bays=hull?[hull]:cells.map(c=>c.poly);
+    /* the pointed mitre tips are cut flush with the outer column faces */
+    const base=hull||(n===8?[[0,0],[6,0],[6,3],[0,3]]:cells[0].poly);let rim=off(base,.075);
+    [0,1].forEach(a=>[1,-1].forEach(sg=>{const lim=Math.max(...base.map(p=>p[a]*sg))+.075,o=[];rim.forEach((p,i)=>{const q=rim[(i+1)%rim.length],u=lim-p[a]*sg,v=lim-q[a]*sg;if(u>-1e-6)o.push(p);if((u>1e-6&&v<-1e-6)||(u<-1e-6&&v>1e-6))o.push(add(p,mul(sub(q,p),u/(u-v))));});rim=o;}));
+    [0,S].forEach(y=>{const s=new THREE.Shape();path(s,rim);bays.forEach(P=>{const h=new THREE.Path();path(h,off(P,-.075));s.holes.push(h);});
+      const geo=new THREE.ExtrudeGeometry(s,{depth:.15,bevelEnabled:false});geo.rotateX(-PI/2);geo.translate(0,y-.075,0);be.add(sh(new THREE.Mesh(geo,M.frame)));});
+    bays.forEach(P=>P.forEach(p=>{const k=p.map(v=>Math.round(v*100)).join();if(seen.has(k))return;seen.add(k);B(co,.15,S-.15,.15,p[0],S/2,p[1],M.frame);}));
     const inner=new THREE.Group();inner.add(g,fr);
     if(turn){inner.rotation.y=turn[0];inner.position.set(n===10?turn[1]:3,0,n===10?turn[2]:0);}
     out.add(inner);
