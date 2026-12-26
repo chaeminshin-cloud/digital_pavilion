@@ -27,11 +27,20 @@ function dxfRec(){
   const e=[],f=v=>(+v.toFixed(3)).toString(),uni=s=>[...s].map(ch=>{const k=ch.codePointAt(0);return k<127?ch:'\\U+'+k.toString(16).toUpperCase().padStart(4,'0');}).join('');
   /* line work waits in buf; flush() drops every stretch that already lies under a more important line, so nothing is drawn twice */
   const RANK=['CUT','FRAME','DOOR','LAYER','JOINT','BEYOND','FURN'];let buf=[];
-  const flush=()=>{const acc=[],TOL=2.5,cover=(a,b,l)=>{const L=len(sub(b,a)),d=mul(sub(b,a),1/L);let free=[[0,L]];
-      for(const s of acc){const T=l==='JOINT'&&s[2]==='FRAME'?12:TOL,u=sub(s[0],a),w=sub(s[1],a),h=u[0]*d[1]-u[1]*d[0],g=w[0]*d[1]-w[1]*d[0];if(Math.abs(h)>T||Math.abs(g)>T||Math.abs(h-g)>TOL)continue; /* a clamp 10 mm outside its column reads as the column line */ const p=dot2(u,d),q=dot2(w,d),lo=Math.min(p,q)-1,hi=Math.max(p,q)+1;if(hi-lo<6)continue;
+  const pip=(p,P)=>{let o=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const m=P[i],n=P[j];if((m[1]>p[1])!==(n[1]>p[1])&&p[0]<(n[0]-m[0])*(p[1]-m[1])/(n[1]-m[1])+m[0])o=!o;}return o;};
+  /* the stretches of a→b that a later filled shape does not paint over */
+  const unmasked=(a,b,masks)=>{const d=sub(b,a),L=len(d);if(L<1e-6)return[];const u=mul(d,1/L),t=[0,L],n=[-u[1],u[0]];
+    masks.forEach(M=>M.forEach((p,i)=>{const e=sub(M[(i+1)%M.length],p),D=u[0]*e[1]-u[1]*e[0];if(Math.abs(D)<1e-9)return;const w=sub(p,a),k=(w[0]*e[1]-w[1]*e[0])/D;if(k>0&&k<L)t.push(k);}));t.sort((p,q)=>p-q);
+    const out=[];for(let i=1;i<t.length;i++){if(t[i]-t[i-1]<.01)continue;const m=add(a,mul(u,(t[i]+t[i-1])/2)),A=add(m,n),C=sub(m,n);if(masks.some(M=>pip(A,M)&&pip(C,M)))continue;const z=out[out.length-1];if(z&&t[i-1]-z[1]<.02)z[1]=t[i];else out.push([t[i-1],t[i]]);}
+    return out.map(z=>[add(a,mul(u,z[0])),add(a,mul(u,z[1]))]);};
+  const paintOver=()=>{const out=[];buf.forEach((q,i)=>{if(q.mask)return;const M=buf.slice(i+1).filter(m=>m.mask).map(m=>m.pts);if(!M.length){out.push(q);return;}
+      const n=q.pts.length,E=[];for(let k=0;k<(q.closed?n:n-1);k++)E.push([q.pts[k],q.pts[(k+1)%n]]);const R=E.map(([a,b])=>unmasked(a,b,M));
+      if(R.every((x,k)=>x.length===1&&Math.abs(len(sub(x[0][1],x[0][0]))-len(sub(E[k][1],E[k][0])))<.05))out.push(q);else R.flat().forEach(x=>out.push({pts:x,closed:false,l:q.l}));});buf=out;};
+  const flush=()=>{paintOver();const acc=[],TOL=2.5,cover=(a,b,l)=>{const L=len(sub(b,a)),d=mul(sub(b,a),1/L);let free=[[0,L]];
+      for(const s of acc){const T=l==='JOINT'&&s[2]==='FRAME'?12:l==='BEYOND'&&s[2]==='FRAME'?6:TOL,u=sub(s[0],a),w=sub(s[1],a),h=u[0]*d[1]-u[1]*d[0],g=w[0]*d[1]-w[1]*d[0];if(Math.abs(h)>T||Math.abs(g)>T||Math.abs(h-g)>TOL)continue; /* a clamp 10 mm outside its column reads as the column line */ const p=dot2(u,d),q=dot2(w,d),lo=Math.min(p,q)-1,hi=Math.max(p,q)+1;if(hi-lo<6)continue;
         free=free.flatMap(([x,y])=>hi<=x||lo>=y?[[x,y]]:[[x,lo],[hi,y]].filter(([m,n])=>n-m>(l==='JOINT'?14:4)));}
       return{L,d,free};};
-    buf.filter(q=>q.pts.length>2||len(sub(q.pts[0],q.pts[1]))>8).map((q,i)=>Object.assign(q,{i,r:RANK.indexOf(q.l)*2+(q.closed?0:1)})).sort((a,b)=>a.r-b.r||a.i-b.i).forEach(({pts,closed,l})=>{
+    buf.filter(q=>q.pts.length>2||len(sub(q.pts[0],q.pts[1]))>(q.l==='JOINT'?14:8)).map((q,i)=>Object.assign(q,{i,r:RANK.indexOf(q.l)*2+(q.closed?0:1)})).sort((a,b)=>a.r-b.r||a.i-b.i).forEach(({pts,closed,l})=>{
       const S=[];pts.forEach((p,i)=>{const n=i+1<pts.length?pts[i+1]:closed?pts[0]:null;if(n&&len(sub(n,p))>.5)S.push([p,n,l]);});
       const R=S.map(([a,b])=>cover(a,b,l)),whole=R.every(r=>r.free.length===1&&r.free[0][0]===0&&r.free[0][1]===r.L);
       if(whole||(l==='CUT'&&closed&&R.some(r=>r.free.length)))raw(pts,closed,l);
@@ -39,7 +48,7 @@ function dxfRec(){
       S.forEach(s=>acc.push(s));});
     buf=[];};
   const raw=(pts,closed,l)=>{e.push('0','POLYLINE','8',l,'66','1','10','0','20','0','30','0','70',closed?'1':'0');pts.forEach(p=>e.push('0','VERTEX','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0'));e.push('0','SEQEND','8',l);};
-  return{at(x,y){flush();ox=x;oy=y;},poly(pts,closed,l){RANK.includes(l)?buf.push({pts,closed,l}):raw(pts,closed,l);},
+  return{at(x,y){flush();ox=x;oy=y;},mask(pts){buf.push({pts,mask:true});},poly(pts,closed,l){RANK.includes(l)?buf.push({pts,closed,l}):raw(pts,closed,l);},
     line(a,b,l){e.push('0','LINE','8',l,'10',X(a[0]),'20',Y(a[1]),'30','0','11',X(b[0]),'21',Y(b[1]),'31','0');},
     circle(c,r,l){e.push('0','CIRCLE','8',l,'10',X(c[0]),'20',Y(c[1]),'30','0','40',f(r));},
     text(p,h,s,l,al,rot){const j=al==='center'?1:al==='right'?2:0;e.push('0','TEXT','8',l,'10',X(p[0]),'20',Y(p[1]),'30','0','40',f(h),'1',uni(s),'50',f(rot||0),'7','KOR');if(j)e.push('72',''+j,'11',X(p[0]),'21',Y(p[1]),'31','0');},
@@ -56,7 +65,9 @@ function frame(sh,X0,Y0,n,rec,rx,ry){
     path(pts,o){o=o||{};if(!pts.length)return;x.beginPath();pts.forEach((p,i)=>{const q=P(p);i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]);});if(o.close)x.closePath();
       if(o.fill){x.fillStyle=o.fill;x.fill();}
       if(o.w!==0){x.save();x.strokeStyle=o.col||INK;x.lineWidth=(o.w||.18)*(f.wk||1);x.setLineDash(o.dash||[]);if(o.round){x.lineCap='round';x.lineJoin='round';}x.stroke();x.restore();}
-      if(rec&&o.l!==null)rec.poly(pts.map(D),!!o.close,o.l||'BEYOND');},
+      if(rec&&f.over&&o.close&&o.fill)rec.mask(pts.map(D));
+      if(rec&&o.l!==null){if(o.dash&&pts.length===2){const a=D(pts[0]),b=D(pts[1]),L=len(sub(b,a)),u=mul(sub(b,a),1/L);for(let t=0,i=0;t<L;i++){const s=o.dash[i%o.dash.length]*n;if(i%2===0)rec.poly([add(a,mul(u,t)),add(a,mul(u,Math.min(L,t+s)))],false,o.l||'BEYOND');t+=s;}}
+        else rec.poly(pts.map(D),!!o.close,o.l||'BEYOND');}},
     line(a,b,o){f.path([a,b],o);},
     rect(u0,v0,u1,v1,o){f.path([[u0,v0],[u1,v0],[u1,v1],[u0,v1]],Object.assign({close:true},o));},
     circle(c,r,o){o=o||{};const q=P(c);x.beginPath();x.arc(q[0],q[1],r*k,0,PI*2);if(o.fill){x.fillStyle=o.fill;x.fill();}if(o.w!==0){x.strokeStyle=o.col||INK;x.lineWidth=o.w||.18;x.stroke();}if(rec&&o.l!==null)rec.circle(D(c),r*1000,o.l||'BEYOND');},
@@ -311,11 +322,13 @@ function shellCut(f,U,yb,h,detail,win){
 }
 /* one unit. detail=true → 1:20 with layers; false → 1:50 silhouette for the comparison row */
 function drawUnit(f,n,detail){
-  const U=UNIT[n],C=CAPS[n],h=C.h,yb=C.yb,cell=U.cell,ybs=n===6?[C.yb,C.yb2]:[yb],top=n===12?null:S,B=.075,thin={w:.13,col:'#5d6469'},jt=Object.assign({fill:'#dfe9ea',l:'JOINT'},thin);
+  const U=UNIT[n],C=CAPS[n],h=C.h,yb=C.yb,cell=U.cell,ybs=n===6?[C.yb,C.yb2]:[yb],top=n===12?null:S,B=.075,thin={w:.13,col:'#5d6469'},jt=Object.assign({fill:'#dfe9ea'},thin,{l:'JOINT'}),fm=Object.assign({fill:'#fff',l:'FRAME'},thin);f.over=true; /* later shapes cover earlier ones, in the DXF too */
   const beam=(u,v)=>{if(detail){f.rect(u-B,v-B,u+B,v+B,{fill:INK,w:.1,l:'CUT'});f.rect(u-B+.009,v-B+.009,u+B-.009,v+B-.009,{fill:'#fff',w:.1,l:'CUT'});}else f.rect(u-B,v-B,u+B,v+B,{fill:INK,w:.05,l:'CUT'});};
   /* beyond: columns, rails, anchors */
-  if(n!==12){[0,cell].concat(n===8?[3]:[]).forEach(u=>f.rect(u-B,B,u+B,S-B,Object.assign({fill:'#fff'},thin)));f.rect(B,S-B,cell-B,S+B,thin);f.rect(B,-B,cell-B,B,thin);}
-  else{f.rect(-B,-1.0,B,-B,thin);f.rect(cell-B,-1.0,cell+B,-B,thin);f.rect(B,-B,cell-B,B,thin);}
+  if(n!==12){[0,cell].concat(n===8?[3]:[]).forEach(u=>f.rect(u-B,B,u+B,S-B,fm));f.rect(B,S-B,cell-B,S+B,fm);f.rect(B,-B,cell-B,B,fm);}
+  else{f.rect(-B,-1.0,B,-B,fm);f.rect(cell-B,-1.0,cell+B,-B,fm);f.rect(B,-B,cell-B,B,fm);}
+  /* triangle and hexagon: sloping brackets from the capsule's underside to the top of the beam */
+  if(n===9||n===10)[[U.u0,B],[U.u1,cell-B]].forEach(([a,b])=>f.path([[a,yb-.09],[b,.075],[b,.155],[a,yb-.01]],Object.assign({close:1},jt)));
   if([5,6,7,8].includes(n)){f.rect(Math.min(0,U.u0),yb-.075,Math.max(cell>3?cell:3,U.u1),yb,jt);
     const H=n===6?2.2:h;(n===7?[]:[[U.u0,0],[U.u1,cell]]).forEach(([a,b])=>[yb+.3,yb+H-.3].forEach(v=>{f.rect(Math.min(a,b),v-.025,Math.max(a,b),v+.025,jt);f.rect(b-.085,v-.085,b+.085,v+.085,jt);}));}
   /* cut frame */
@@ -325,7 +338,6 @@ function drawUnit(f,n,detail){
   if(n===12)f.path([[B,.08],[U.u1+.03,.08]],{w:.12,l:'BEYOND'});
   else{f.rect(dk0,0,dk1,.18,deck);if(n!==7)f.path([[dk1,-.06],[dk1,.06],[dk1-.05,.09],[dk1+.05,.12],[dk1,.15],[dk1,.26]],{w:.13});}
   if(n===12){f.rect(U.u1-.45,0,U.u1-.15,.08,{fill:detail?'#dfe9ea':INK,w:.2,l:'CUT'});f.rect(U.u0+.15,0,U.u0+.45,.08,{fill:detail?'#dfe9ea':INK,w:.2,l:'CUT'});}
-  if(n===9||n===10){[U.u0,U.u1].forEach((u,i)=>f.line([u,yb-.03],[i?cell:0,.05],{w:.35,col:'#5d8a90'}));}
   /* interior, then shell */
   ybs.forEach((y,i)=>{const fl=y+CT,iu0=U.i0||U.u0+CT,iu1=U.u1-CT,FN={fill:'#f3ead6',w:.2,col:'#6f6a5e',l:'FURN'};
     f.rect(iu0,fl,iu1,y+h-CT,{fill:'#fff',w:0,l:null});
@@ -343,10 +355,10 @@ function drawUnit(f,n,detail){
     f.rect(U.u1-.08,fl,U.u1-.02,fl+U.dh,{fill:'#cfd6e2',w:.2,l:'DOOR'});if(n!==6)f.rect(U.u1-.02,fl+.95,U.u1+.03,fl+.99,{fill:INK,w:.05,l:'BEYOND'});
   });
   if(n===6){[.55,2.45].forEach(u=>f.rect(u-.05,1.2,u+.05,1.3,{fill:detail?'#dfe9ea':INK,w:.2,l:'BEYOND'}));for(let i=1;i<=3;i++)f.circle([U.u1+.23,.2+i*.32],.015,{fill:INK,w:.05});}
-  if(n===11){[.6,2.4].forEach(u=>{f.rect(u-.015,2.4,u+.015,S-B,{fill:'#dfe9ea',w:.13});f.rect(u-.11,2.4,u+.11,2.44,{fill:'#dfe9ea',w:.13});});[[.67,.28],[.33,.58]].forEach(([H,o])=>f.rect(U.u1+o-.2,0,U.u1+o+.1,H,Object.assign({fill:'#fff'},thin)));}
+  if(n===11){[.6,2.4].forEach(u=>{f.rect(u-.015,2.4,u+.015,S-B,{fill:'#dfe9ea',w:.13});f.rect(u-.11,2.4,u+.11,2.44,{fill:'#dfe9ea',w:.13});});[[U.u1+.1,cell+B,.075,.67],[cell+B,cell+B+.3,.18,.33]].forEach(([a,b,v,H])=>f.rect(a,v,b,H,Object.assign({fill:'#fff'},thin)));}
   /* threshold plate from capsule face to deck */
   if(n!==11&&n!==12)f.rect(U.u1,yb+CT-.04,n===7?1.5:cell,yb+CT,{fill:detail?'#9fc3c7':INK,w:.2,l:'CUT'});
-  if(n===7){f.rect(-1.1-.0375,yb-.075,-1.1+.0375,yb,{fill:detail?'#9fc3c7':INK,w:.2,l:'CUT'});f.line([-1.1,yb-.0375],[0,S],{w:detail?.45:.3,col:'#5d8a90',dash:detail?[3,1.2]:[1.6,.8]}); /* behind the far side wall, so dashed */}
+  if(n===7){f.rect(-1.1-.0375,yb-.075,-1.1+.0375,yb,{fill:detail?'#9fc3c7':INK,w:.2,l:'CUT'});f.line([-1.1,yb],[-.075,2.794],{l:'JOINT',w:detail?.45:.3,col:'#5d8a90',dash:detail?[3,1.2]:[1.6,.8]}); /* behind the far side wall, so dashed */}
 }
 const LAYERNOTE=['외장 알루미늄 패널 5','단열재 + 경량 형강 프레임 80','내장 합판 15'];
 const NOTES={
@@ -434,6 +446,16 @@ function hiddenLine(items,vw){
 }
 /* drop points that sit on a straight run */
 const tidy=L=>{const P=L.slice();if(P.length>2&&len(sub(P[0],P[P.length-1]))<1e-5)P.pop();return P.filter((p,i)=>{const a=P[(i-1+P.length)%P.length],b=P[(i+1)%P.length];const u=sub(p,a),w=sub(b,p);return Math.abs(u[0]*w[1]-u[1]*w[0])>1e-7||dot2(u,w)<0;});};
+/* fixing blocks are drawn as whole squares: the rod that starts inside a block shows only from the block's edge on */
+function wholeBlocks(H,items,vw){
+  const sc=V(0,0,0),q=new THREE.Quaternion(),p=V(0,0,0);
+  items.forEach(i=>{if(i.key!=='joint')return;i.mw.decompose(p,q,sc);if(Math.abs(sc.x-sc.y)>1e-3||Math.abs(sc.x-sc.z)>1e-3||sc.x>.3)return;
+    const c=vw.uv(p),h=sc.x/2,x0=c[0]-h,x1=c[0]+h,y0=c[1]-h,y1=c[1]+h,E=1e-3,sides=[[[x0,y0],[x1,y0]],[[x1,y0],[x1,y1]],[[x1,y1],[x0,y1]],[[x0,y1],[x0,y0]]];if(c[2]<0)return;
+    const on=sides.map(([a,b])=>{const ax=Math.abs(a[0]-b[0])<1e-9?1:0,o=1-ax,lo=Math.min(a[ax],b[ax]),hi=Math.max(a[ax],b[ax]);return H.reduce((t,s)=>s[2]==='JOINT'&&Math.abs(s[0][o]-a[o])<E&&Math.abs(s[1][o]-a[o])<E?t+Math.max(0,Math.min(hi,Math.max(s[0][ax],s[1][ax]))-Math.max(lo,Math.min(s[0][ax],s[1][ax]))):t,0)>=h*.6;});
+    if(on.filter(Boolean).length<4)return;
+    H=H.flatMap(s=>s[2]!=='JOINT'?[s]:outsideCut(s[0],s[1],[{closed:true,loops:[[[x0+E,y0+E],[x1-E,y0+E],[x1-E,y1-E],[x0+E,y1-E]]]}]).map(([a,b])=>[a,b,'JOINT']));sides.forEach(([a,b])=>H.push([a,b,'JOINT']));});
+  return H;
+}
 /* parts of a line outside the cut faces: whatever is below a cut wall or column stays hidden */
 function outsideCut(a,b,cuts){
   const d=sub(b,a),L=len(d);if(L<1e-6)return[];const ts=[0,1];
@@ -445,7 +467,7 @@ function outsideCut(a,b,cuts){
 }
 function vecView(f,items,vw,cut){
   const COL={FURN:'#6f6a5e',FRAME:'#7b8287',JOINT:'#5d8a90'},cuts=cut?slice(items,vw):[];
-  hiddenLine(items,vw).forEach(([a,b,l])=>(cut?outsideCut(a,b,cuts):[[a,b]]).forEach(([p,q])=>f.line(p,q,{w:COL[l]?.2:.3,col:COL[l]||'#2b3034',l})));
+  wholeBlocks(hiddenLine(items,vw),items,vw).forEach(([a,b,l])=>(cut?outsideCut(a,b,cuts):[[a,b]]).forEach(([p,q])=>f.line(p,q,{w:COL[l]?.2:.3,col:COL[l]||'#2b3034',l})));
   if(cut)cuts.sort((a,b)=>(a.key==='furn'?0:1)-(b.key==='furn'?0:1)).forEach(c=>{const F={skin:'#1b1f22',insul:'#f7f1e1',ply:'#cfa878',frame:INK,furn:'#f3ead6',win:'#8fb8c9',winF:'#fff',door:'#cfd6e2'}[c.key]||'#dfe9ea',l={skin:'CUT',insul:'LAYER',ply:'LAYER',frame:'FRAME',furn:'FURN',win:'DOOR',winF:'DOOR',door:'DOOR'}[c.key]||'JOINT';
     if(c.key==='insul')c.loops.forEach(L=>{const p=tidy(L);f.path(p,{close:1,fill:F,w:.08,l});});else c.loops.forEach(L=>{const p=tidy(L);f.path(p,{close:1,fill:F,w:c.key==='skin'?.3:.1,l});});});
 }

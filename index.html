@@ -440,7 +440,7 @@ function doorSpec(cells,c,o,dc,k){
   const alongX=Math.abs(dn[0]*c.fr.x[0]+dn[1]*c.fr.x[1])>.9;
   const half=alongX?1.2:(o.n===11?1.0:1.17),p=add(cc,mul(dn,half-.05));
   if(o.n===6) return[{p,n:dn,y:y0+.25,w:.8,h:.75},{p,n:dn,y:y0+1.4,w:.8,h:.75,rungs:true}];
-  if(o.n===11) return[{p,n:dn,y:y0+1.1,w:.8,h:1.15,steps:true,base:y0}];
+  if(o.n===11) return[{p,n:dn,y:y0+1.1,w:.8,h:1.15,steps:true,base:y0,edge:1.55-half}];
   return[{p,n:dn,y:y0+.25,w:.85,h:2.0}];
 }
 function generate(pool,frame,sizeKey,seed,notes,opt){
@@ -1186,7 +1186,8 @@ function renderDoor(d){
   B(root,d.w*.12,.06,.05,d.p[0]+d.n[0]*.05+side[0]*d.w*.32,d.y+d.h*.48,d.p[1]+d.n[1]*.05+side[1]*d.w*.32,M.joint,0,th);
   if(d.sill){const q=add(d.p,mul(d.n,.05+d.sill/2));B(root,d.w,.04,d.sill,q[0],d.y-.02,q[1],M.joint,0,th);}
   if(d.rungs) for(let i=1;i<=3;i++){const a=add(d.p,add(mul(d.n,.28),mul(side,.25))),b=add(d.p,add(mul(d.n,.28),mul(side,-.25))),y=d.y-1.2+i*.32;bar(root,[a[0],y,a[1]],[b[0],y,b[1]],.03,M.stair);}
-  if(d.steps) [[.67,.28],[.33,.58]].forEach(([h,o])=>{const q=add(d.p,mul(d.n,o));B(root,.9,h,.3,q[0],d.base+h/2,q[1],M.stair,0,th);});
+  /* inner step stands on the beam, outer step on the floor beyond it */
+  if(d.steps){const e=d.edge+.075;[[.075,.67,Math.max(.15,e-.3),e],[.18,.33,e,e+.3]].forEach(([v,h,a,b])=>{const q=add(d.p,mul(d.n,(a+b)/2));B(root,.9,h-v,b-a,q[0],d.base+(v+h)/2,q[1],M.stair,0,th);});}
 }
 function renderBalcony(res,bk){
   const c=res.cells[bk.id],p=c.poly[bk.k],q=c.poly[(bk.k+1)%c.poly.length],n=edgeOut(c.poly,bk.k),L=dist(p,q),u=nrm(sub(q,p)),y0=c.level*S;
