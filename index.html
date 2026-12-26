@@ -123,7 +123,7 @@ summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--muted);letter-
 
   <aside class="panel">
     <header>
-      <div class="eyebrow">그룹 2 · 조합 엔진 v0.1</div>
+      <div class="eyebrow">그룹 2 · 조합 엔진 v0.6 · 2026.12.26 업데이트</div>
       <h1>파빌리온 조합기</h1>
       <p class="sub">원소를 발견하거나 직접 골라 결합 규칙대로 조합합니다. 빠진 원소는 엔진이 자동으로 보충하고 기록에 남겨요.</p>
       <a class="navlink" href="elements.html">원소 주기율표 보기 →</a>
@@ -256,6 +256,13 @@ summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--muted);letter-
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/ColladaExporter.js"></script>
 <script src="drawings.js"></script>
+<script>
+/* say why the model is missing instead of leaving an empty box */
+(function(){var ok=false,lib=!!window.THREE;try{var c=document.createElement('canvas'),g=c.getContext('webgl2')||c.getContext('webgl');ok=!!g;if(g){var x=g.getExtension('WEBGL_lose_context');if(x)x.loseContext();}}catch(e){}
+if(ok&&lib)return;var d=document.createElement('div');d.setAttribute('role','alert');d.style.cssText='position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;line-height:1.7;pointer-events:none';
+d.textContent=lib?'이 브라우저에서는 3D를 켤 수 없어요. 크롬이나 엣지에서 열거나, 브라우저 설정의 하드웨어(그래픽) 가속을 켠 뒤 새로고침해 주세요.':'3D 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.';
+document.getElementById('vp').appendChild(d);})();
+</script>
 <script>
 (function(){
 const PI=Math.PI,SQ3=Math.sqrt(3),S=3;

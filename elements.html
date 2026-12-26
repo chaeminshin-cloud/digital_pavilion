@@ -112,6 +112,13 @@ dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums;min-width:
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script>
+/* say why the model is missing instead of leaving an empty box */
+(function(){var ok=false,lib=!!window.THREE;try{var c=document.createElement('canvas'),g=c.getContext('webgl2')||c.getContext('webgl');ok=!!g;if(g){var x=g.getExtension('WEBGL_lose_context');if(x)x.loseContext();}}catch(e){}
+if(ok&&lib)return;var d=document.createElement('div');d.setAttribute('role','alert');d.style.cssText='position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;line-height:1.7;pointer-events:none';
+d.textContent=lib?'이 브라우저에서는 3D를 켤 수 없어요. 크롬이나 엣지에서 열거나, 브라우저 설정의 하드웨어(그래픽) 가속을 켠 뒤 새로고침해 주세요.':'3D 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.';
+document.getElementById('vp').appendChild(d);})();
+</script>
+<script>
 (function(){
 const PI=Math.PI, SQ3=Math.sqrt(3);
 const FAMS=[
@@ -128,6 +135,8 @@ const FAMS=[
 const M={
   frame:new THREE.MeshStandardMaterial({roughness:.6,metalness:.1}),
   capsule:new THREE.MeshStandardMaterial({roughness:.45}),
+  win:new THREE.MeshStandardMaterial({color:'#bfe0ec',roughness:.15}),
+  door:new THREE.MeshStandardMaterial({color:'#2a3550',roughness:.5}),
   capLine:new THREE.LineBasicMaterial(),
   deck:new THREE.MeshStandardMaterial({roughness:.85}),
   deckGlass:new THREE.MeshStandardMaterial({roughness:.3,transparent:true,opacity:.4,depthWrite:false}),
@@ -230,11 +239,19 @@ function roundedPoly(pts,r){
 }
 function outline(g,geo,pos){const l=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),M.capLine); if(pos) l.position.copy(pos); g.add(l);}
 function capRect(g,w,h,d,cx,y0,cz){
-  const b=.07,iw=w-2*b,ih=h-2*b,r=Math.min(iw,ih)*.28;
+  const b=.07,iw=w-2*b,ih=h-2*b,r=Math.min(.2,h*.2);
   const geo=new THREE.ExtrudeGeometry(roundedPoly([[-iw/2,-ih/2],[iw/2,-ih/2],[iw/2,ih/2],[-iw/2,ih/2]],r),{depth:d-2*b,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:3,curveSegments:8});
   geo.translate(0,0,-(d-2*b)/2);
   const m=new THREE.Mesh(geo,M.capsule); m.position.set(cx,y0+h/2,cz); g.add(sh(m)); outline(g,geo,m.position);
 }
+/* door and window, same sizes and heights as the combiner. p = middle of the opening on the wall, th = plan angle it faces */
+function windowAt(g,p,w,h,th){const u=[Math.cos(th),-Math.sin(th)],b=(a,y,bw,bh)=>B(g,bw,bh,.08,p[0]+u[0]*a,p[1]+y,p[2]+u[1]*a,M.door,0,th);
+  B(g,w-.08,h-.08,.05,p[0],p[1],p[2],M.win,0,th);[-1,1].forEach(s=>{b(s*(w/2-.02),0,.04,h);b(0,s*(h/2-.02),w-.08,.04);});if(w>1.3)b(0,0,.04,h-.08);}
+function doorAt(g,p,w,h,th){const u=[Math.cos(th),-Math.sin(th)],n=[Math.sin(th),Math.cos(th)];B(g,w,h,.06,p[0],p[1],p[2],M.door,0,th);B(g,.1,.03,.05,p[0]+u[0]*(w/2-.12)+n[0]*.05,p[1],p[2]+u[1]*(w/2-.12)+n[1]*.05,M.win,0,th);}
+/* rectangular capsule: window at +x, door at -x. f = capsule floor level, win/door = [w, y0, y1] above it */
+function openX(g,x0,x1,z,f,win,door){windowAt(g,[x1,f+(win[1]+win[2])/2,z],win[0],win[2]-win[1],PI/2);doorAt(g,[x0,f+door[1]/2,z],door[0],door[1],-PI/2);}
+function openPrism(g,pts,kw,kd,f,win,door){[[kw,0],[kd,1]].forEach(([k,d])=>{const a=pts[k],b=pts[(k+1)%pts.length],o=edgeOut(pts,k,1),l=Math.hypot(o[0],o[1]),th=Math.atan2(o[0]/l,o[1]/l),m=[(a[0]+b[0])/2+o[0]/l*.07,(a[1]+b[1])/2+o[1]/l*.07]; /* the prism's bevel stands 70 out from pts */
+  if(d)doorAt(g,[m[0],f+door[1]/2,m[1]],door[0],door[1],th);else windowAt(g,[m[0],f+(win[1]+win[2])/2,m[1]],win[0],win[2]-win[1],th);});}
 function capPrism(g,pts,y0,h,r){
   const b=.07;
   const geo=new THREE.ExtrudeGeometry(roundedPoly(pts.map(p=>[p[0],-p[1]]),r),{depth:h-2*b,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:3,curveSegments:8});
@@ -321,45 +338,45 @@ const E=[
  rule:'위층이 반 칸씩 밀려 아래에 처마와 그늘이 생깁니다. 돌출부 아래는 비움 또는 데크만 가능해요.'},
 /* R2 */
 {n:5,f:'R2',name:'캡슐 단층',st:1,key:'2,400×2,340×2,400',
- b:g=>{ghostBox(g,0,0,0,3,3,3);capRect(g,2.4,2.4,2.34,1.5,.15,1.5);},
+ b:g=>{ghostBox(g,0,0,0,3,3,3);capRect(g,2.4,2.4,2.34,1.5,.15,1.5);openX(g,.3,2.7,1.5,.25,[1.4,.6,1.45],[.85,2]);},
  d:g=>{dim(g,[.3,.15,2.67],[2.7,.15,2.67],[0,0,.7],'2,400');dim(g,[.3,.15,2.67],[.3,2.55,2.67],[-.7,0,0],'2,400');dim(g,[2.7,2.55,.33],[2.7,2.55,2.67],[.7,0,0],'2,340');},
- spec:[['외형 W×D×H','2,400 × 2,340 × 2,400'],['내부 높이','2,200 (벽·바닥·천장 100)'],['창','1,400 × 850, 문 맞은편 벽'],['모서리','R 200'],['외피','FRP 또는 알루미늄 패널'],['바닥 레벨','+150 (보 위)']],
+ spec:[['외형 W×D×H','2,400 × 2,340 × 2,400'],['내부 높이','2,200 (벽·바닥·천장 100)'],['창','1,400 × 850, 문 맞은편 벽'],['모서리','R 200'],['벽 구성','알루미늄 패널 5 + 단열 80 + 합판 15 (가안)'],['바닥 레벨','+150 (보 위)']],
  rule:'칸 하나에 하나. 아래에 보나 바닥이 있어야 합니다.'},
 {n:6,f:'R2',name:'캡슐 2단',st:1,key:'H 1,050 × 2',
- b:g=>{ghostBox(g,0,0,0,3,3,3);capRect(g,2.4,1.05,2.34,1.5,.15,1.5);capRect(g,2.4,1.05,2.34,1.5,1.3,1.5);},
+ b:g=>{ghostBox(g,0,0,0,3,3,3);capRect(g,2.4,1.05,2.34,1.5,.15,1.5);capRect(g,2.4,1.05,2.34,1.5,1.3,1.5);[.25,1.4].forEach(f=>openX(g,.3,2.7,1.5,f,[1,.3,.7],[.8,.75]));},
  d:g=>{dim(g,[.3,.15,2.67],[2.7,.15,2.67],[0,0,.7],'2,400');dim(g,[.3,.15,2.67],[.3,1.2,2.67],[-.7,0,0],'1,050');dim(g,[.3,1.3,2.67],[.3,2.35,2.67],[-.7,0,0],'1,050');},
- spec:[['외형 (개당)','2,400 × 2,340 × 1,050'],['간격','100'],['전체 높이','2,200'],['용도','수면·수납 포드']],
+ spec:[['외형 (개당)','2,400 × 2,340 × 1,050'],['간격','100'],['전체 높이','2,200'],['내부 높이','850 (벽·바닥·천장 100)'],['창','1,000 × 400, 문 맞은편 벽'],['용도','수면 (위아래 1인씩)']],
  rule:'한 칸을 위아래로 나눠 씁니다. 스케치 R3 왼쪽 칸과 같은 구성이에요.'},
 {n:7,f:'R2',name:'돌출 캡슐',st:1,key:'돌출 1,200',
- b:g=>{ghostBox(g,0,0,0,3,3,3);capRect(g,2.4,2.4,2.34,3.0,.15,1.5);},
+ b:g=>{ghostBox(g,0,0,0,3,3,3);capRect(g,2.4,2.4,2.34,3.0,.15,1.5);openX(g,1.8,4.2,1.5,.25,[1.8,.6,1.45],[.85,2]);},
  d:g=>{dim(g,[3,2.55,2.67],[4.2,2.55,2.67],[0,.6,0],'1,200');dim(g,[1.8,.15,2.67],[4.2,.15,2.67],[0,0,.7],'2,400');dim(g,[0,0,3],[3,0,3],[0,0,1.5],'3,000');},
  spec:[['외형','2,400 × 2,340 × 2,400'],['내부 높이','2,200 (벽·바닥·천장 100)'],['창','1,800 × 850, 돌출된 끝 벽'],['캔틸레버','1,200 (캡슐 폭의 ½)'],['지지','칸 안쪽 1,200 + 보 걸침'],['방향','바깥에 면한 변 쪽']],
  rule:'R2 끼우기. 바깥에 면한 변으로만 돌출하고, 돌출한 면에는 파사드가 붙지 않습니다.'},
 {n:8,f:'R2',name:'두 칸 관통 캡슐',st:0,key:'5,400×2,340×2,400',
- b:g=>{ghostBox(g,0,0,0,3,3,3);ghostBox(g,3,0,0,3,3,3);capRect(g,5.4,2.4,2.34,3,.15,1.5);},
+ b:g=>{ghostBox(g,0,0,0,3,3,3);ghostBox(g,3,0,0,3,3,3);capRect(g,5.4,2.4,2.34,3,.15,1.5);openX(g,.3,5.7,1.5,.25,[1.4,.8,1.9],[.9,2]);},
  d:g=>{dim(g,[.3,.15,2.67],[5.7,.15,2.67],[0,0,.7],'5,400');dim(g,[0,0,3],[6,0,3],[0,0,1.5],'6,000');},
  spec:[['외형','5,400 × 2,340 × 2,400'],['내부 높이','2,200 (벽·바닥·천장 100)'],['창','문 맞은편 벽, 바닥 위 800–1,900'],['차지 칸','가로 2칸'],['중간 기둥','앞뒤 기둥 사이를 지남'],['용도','긴 거실·작업실']],
  rule:'가로로 이웃한 두 칸이 모두 비어 있을 때만 들어갑니다.'},
 {n:9,f:'R2',name:'삼각 캡슐',st:0,key:'변 2,200 · H 2,400',
- b:g=>{ghostPrism(g,triPts(3),0,3);capPrism(g,triPts(2.2),.15,2.4,.3);},
+ b:g=>{ghostPrism(g,triPts(3),0,3);const t=triPts(2.2);capPrism(g,t,.15,2.4,.3);const r=[0,1,2].sort((a,b)=>{const f=k=>{const o=edgeOut(t,k,1);return o[0]+o[1]*1.25;};return f(b)-f(a);});openPrism(g,t,r[0],r[1],.25,[.9,.9,1.7],[.8,2]);},
  d:g=>{const t=triPts(2.2);dim(g,[t[2][0],.15,t[2][1]],[t[1][0],.15,t[1][1]],[0,0,.9],'2,200');dim(g,[t[1][0],.15,t[1][1]],[t[1][0],2.55,t[1][1]],[.8,0,.2],'2,400');},
- spec:[['평면','정삼각 변 2,200'],['높이','2,400'],['내부 높이','2,200 (벽·바닥·천장 100)'],['모서리','R 300'],['들어가는 칸','육각 틀의 삼각 칸 1개']],
+ spec:[['평면','정삼각 변 2,200'],['높이','2,400'],['내부 높이','2,200 (벽·바닥·천장 100)'],['창','900 × 800, 문 옆 벽'],['모서리','R 300'],['들어가는 칸','육각 틀의 삼각 칸 1개']],
  rule:'육각 틀 안 삼각 칸 전용. 바깥에 면한 변 쪽으로 돌출할 수 있어요.'},
 {n:10,f:'R2',name:'육각 포드',st:0,key:'변 2,400 · H 2,400',
- b:g=>{ghostPrism(g,hexPts(3),0,3);capPrism(g,hexPts(2.4),.15,2.4,.35);},
+ b:g=>{ghostPrism(g,hexPts(3),0,3);const h=hexPts(2.4);capPrism(g,h,.15,2.4,.35);openPrism(g,h,0,3,.25,[1.4,.8,1.7],[.9,2]);},
  d:g=>{const h=hexPts(2.4),o=edgeOut(h,0,.9);dim(g,[h[0][0],.15,h[0][1]],[h[1][0],.15,h[1][1]],[o[0],0,o[1]],'2,400');dim(g,[2.4,.15,0],[2.4,2.55,0],[1.0,0,0],'2,400');},
- spec:[['평면','정육각 변 2,400'],['높이','2,400'],['면적','약 15.0 m²'],['차지 칸','삼각 6칸 전체']],
+ spec:[['평면','정육각 변 2,400'],['높이','2,400'],['내부 높이','2,200 (벽·바닥·천장 100)'],['창','1,400 × 900, 문 맞은편 벽'],['면적','약 15.0 m²'],['차지 칸','삼각 6칸 전체']],
  rule:'육각 틀의 삼각 6칸이 모두 비어 있을 때 하나로 합쳐 들어갑니다.'},
 {n:11,f:'R2',name:'매달린 캡슐',st:0,key:'이격 1,000',
  b:g=>{ghostBox(g,0,0,0,3,3,3);bar(g,[0,3,.7],[3,3,.7],T);bar(g,[0,3,2.3],[3,3,2.3],T);
-   capRect(g,2.4,1.4,2.0,1.5,1.0,1.5);[[.6,.7],[2.4,.7],[.6,2.3],[2.4,2.3]].forEach(p=>bar(g,[p[0],2.35,p[1]],[p[0],3,p[1]],.03));},
+   capRect(g,2.4,1.4,2.0,1.5,1.0,1.5);openX(g,.3,2.7,1.5,1.1,[1.4,.4,.95],[.8,1.15]);[[.6,.7],[2.4,.7],[.6,2.3],[2.4,2.3]].forEach(p=>bar(g,[p[0],2.35,p[1]],[p[0],3,p[1]],.03));},
  d:g=>{dim(g,[.3,0,2.5],[.3,1.0,2.5],[-.7,0,0],'1,000');dim(g,[.3,1.0,2.5],[.3,2.4,2.5],[-.7,0,0],'1,400');dim(g,[.3,1.0,2.5],[2.7,1.0,2.5],[0,0,.8],'2,400');},
- spec:[['외형','2,400 × 2,000 × 1,400'],['바닥 이격','1,000'],['행거','Ø20 강봉 × 4'],['상부 보','□150 × 2']],
+ spec:[['외형','2,400 × 2,000 × 1,400'],['내부 높이','1,200 (벽·바닥·천장 100)'],['창','1,400 × 550, 문 맞은편 벽'],['바닥 이격','1,000'],['행거','Ø20 강봉 × 4'],['상부 보','□150 × 2']],
  rule:'위쪽 보가 있는 칸에만. 아래 1,000은 비움이라 그 밑으로 동선이 지나갈 수 있어요.'},
 {n:12,f:'R2',name:'지붕 위 캡슐',st:0,key:'H 1,800 · +3,000',
- b:g=>{cubeFrame(g,0,0,0,3,T);capRect(g,2.4,1.8,2.34,1.5,3.08,1.5);},
+ b:g=>{cubeFrame(g,0,0,0,3,T);capRect(g,2.4,1.8,2.34,1.5,3.08,1.5);windowAt(g,[1.5,3.18+.85,2.67],1.6,.9,0);doorAt(g,[1.5,3.18+.725,.33],.8,1.45,PI);},
  d:g=>{dim(g,[0,0,3],[0,3,3],[-.7,0,0],'3,000');dim(g,[.3,3.08,2.67],[.3,4.88,2.67],[-.7,0,0],'1,800');dim(g,[.3,3.08,2.67],[2.7,3.08,2.67],[0,0,.7],'2,400');},
- spec:[['외형','2,400 × 2,340 × 1,800'],['설치 레벨','+3,000 (틀 꼭대기)'],['지지','상부 보 4변'],['용도','전망 포드']],
+ spec:[['외형','2,400 × 2,340 × 1,800'],['내부 높이','1,600 (벽·바닥·천장 100)'],['창','1,600 × 900, 문 맞은편 벽'],['설치 레벨','+3,000 (틀 꼭대기)'],['지지','상부 보 4변'],['용도','전망 포드']],
  rule:'틀의 가장 높은 칸 위에만. 그 칸 바로 아래는 비움이면 안 됩니다.'},
 /* R3 fill */
 {n:13,f:'R3f',name:'목재 슬랫 데크',st:1,key:'3,000² · t80',
