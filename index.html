@@ -923,8 +923,19 @@ function exportDAE(){
 /* SketchUp only keeps hierarchy it recognises from its own Collada files: every group is a definition in
    <library_nodes>, placed with <instance_node>. Rewrite three.js's plain nested <node>s into that form,
    so each module, each part and each member arrives in SketchUp as its own component. */
+/* three.js is Y-up, SketchUp is Z-up. SketchUp's importer turns only some of the nested definitions when the file says Y_UP
+   (capsule shells ended up beside their frames), so the numbers themselves are written Z-up: (x, y, z) → (x, -z, y). */
+function toZUp(doc,NS){
+  const all=t=>[...doc.getElementsByTagNameNS(NS,t)],fmt=v=>+v.toFixed(6),done=new Set();
+  all('input').forEach(i=>{if(!['POSITION','NORMAL'].includes(i.getAttribute('semantic')))return;const id=i.getAttribute('source').slice(1);if(done.has(id))return;done.add(id);
+    const src=all('source').find(e=>e.getAttribute('id')===id),f=src&&src.getElementsByTagNameNS(NS,'float_array')[0];if(!f)return;
+    const a=f.textContent.trim().split(/\s+/).map(Number),o=new Array(a.length);for(let k=0;k<a.length;k+=3){o[k]=fmt(a[k]);o[k+1]=fmt(-a[k+2]);o[k+2]=fmt(a[k+1]);}f.textContent=o.join(' ');});
+  all('matrix').forEach(e=>{const m=e.textContent.trim().split(/\s+/).map(Number),R=[m.slice(0,4),m.slice(8,12).map(v=>-v),m.slice(4,8),m.slice(12,16)];
+    e.textContent=R.map(q=>[q[0],-q[2],q[1],q[3]].map(fmt).join(' ')).join(' ');});
+  all('up_axis')[0].textContent='Z_UP';
+}
 function toSketchUpDAE(xml,open){
-  const doc=new DOMParser().parseFromString(xml,'application/xml'),NS=doc.documentElement.namespaceURI;
+  const doc=new DOMParser().parseFromString(xml,'application/xml'),NS=doc.documentElement.namespaceURI;toZUp(doc,NS);
   const el=(tag,attrs)=>{const e=doc.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;};
   const kids=(e,tag)=>[...e.children].filter(c=>c.localName===tag);
   const vs=doc.getElementsByTagNameNS(NS,'visual_scene')[0];
